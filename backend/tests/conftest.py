@@ -8,10 +8,13 @@ os.environ["DATABASE_URL"] = "sqlite+pysqlite:///:memory:"
 os.environ.setdefault("JWT_SECRET", "s" * 32)
 os.environ.setdefault("API_TOKEN", "t" * 16)
 os.environ.setdefault("CORS_ORIGINS", '["http://localhost:3000"]')
+os.environ["STORAGE_ROOT"] = "/tmp/dataflow-test-storage"
 
 
 @pytest.fixture(autouse=True)
 def fresh_database():
+    import shutil
+
     from app import models  # noqa: F401
     from app.core.ratelimit import LOGIN_LIMITER
     from app.core.settings import get_settings
@@ -22,6 +25,7 @@ def fresh_database():
     get_settings.cache_clear()
     get_engine.cache_clear()
     get_session_factory.cache_clear()
+    shutil.rmtree("/tmp/dataflow-test-storage", ignore_errors=True)
     Base.metadata.create_all(get_engine())
     LOGIN_LIMITER.reset()
     yield

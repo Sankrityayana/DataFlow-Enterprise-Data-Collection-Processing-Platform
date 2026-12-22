@@ -1,0 +1,101 @@
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, File, Header, Query, UploadFile
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.deps import csrf_protect, current_user
+from app.core.envelope import success
+from app.core.exceptions import ServiceError
+from app.core.settings import get_settings
+from app.core.storage import get_storage
+from app.database.session import get_session
+from app.models import Dataset, DatasetPermission, IngestionJob, User
+from app.schemas.ingestion import JobResponse
+from app.services import ingestion as ingestion_service
+from app.services.access import dataset_access
+
+router = APIRouter(tags=["ingestions"], dependencies=[Depends(csrf_protect)])
+
+MAX_LIMIT = 100
+
+
+def _present(job: IngestionJob) -> dict:
+    return JobResponse(
+        id=job.id,
+        dataset_id=job.dataset_id,
+        source_type=job.source_type,
+        source_reference=job.source_reference,
+        status=job.status,
+        total_records=job.total_records,
+        processed_records=job.processed_records,
+        rejected_records=job.rejected_records,
+        error_message=job.error_message,
+        created_at=job.created_at,
+    ).model_dump(mode="json")
+
+
+@router.post("/datasets/{dataset_id}/ingestions/upload", status_code=201)
+def upload_csv(
+    dataset_id: UUID,
+    file: UploadFile = File(...),
+    x_idempotency_key: str | None = Header(default=None),
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    dataset = dataset_access(session, user, dataset_id, "MANAGE")
+    # Bounded read: a multi-gigabyte upload must not land in memory before it is refused.
+    content = file.file.read(get_settings().upload_max_bytes + 1)
+    job, replayed = ingestion_service.submit_csv(
+        session,
+        user,
+        dataset,
+        file.filename or "upload.csv",
+        content,
+        get_storage(),
+        x_idempotency_key,
+    )
+    return success(_present(job), "already ingested" if replayed else "ingestion accepted")
+
+
+@router.get("/ingestions")
+def list_ingestions(
+    dataset_id: UUID | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=MAX_LIMIT),
+    offset: int = Query(default=0, ge=0),
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    if dataset_id is not None:
+        dataset_access(session, user, dataset_id)
+        visible = [dataset_id]
+    else:
+        visible = [
+            row
+            for row in session.scalars(select(Dataset.id).where(Dataset.owner_id == user.id)).all()
+        ] + [
+            row
+            for row in session.scalars(
+                select(DatasetPermission.dataset_id).where(DatasetPermission.user_id == user.id)
+            ).all()
+        ]
+        if user.role == "ADMIN":
+            visible = [row for row in session.scalars(select(Dataset.id)).all()]
+
+    rows, total = ingestion_service.list_jobs(session, visible, limit, offset)
+    return success(
+        {"items": [_present(row) for row in rows], "total": total, "limit": limit, "offset": offset}
+    )
+
+
+@router.get("/ingestions/{job_id}")
+def get_ingestion(
+    job_id: UUID,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    job = session.get(IngestionJob, job_id)
+    if job is None:
+        raise ServiceError("JOB_NOT_FOUND", "no ingestion job with that id", 404)
+    dataset_access(session, user, job.dataset_id)
+    return success(_present(job))

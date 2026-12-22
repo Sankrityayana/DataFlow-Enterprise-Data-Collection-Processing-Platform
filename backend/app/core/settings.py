@@ -20,6 +20,8 @@ class Settings(BaseSettings):
 
     supabase_url: str = ""
     supabase_service_key: str = ""
+    supabase_bucket: str = "dataflow"
+    storage_root: str = "var/storage"
 
     upload_max_bytes: int = 10 * 1024 * 1024
     batch_size: int = 5000

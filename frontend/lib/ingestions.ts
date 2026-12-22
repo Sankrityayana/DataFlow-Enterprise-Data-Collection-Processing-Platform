@@ -1,0 +1,47 @@
+export type Job = {
+  id: string;
+  dataset_id: string;
+  source_type: string;
+  source_reference: string;
+  status: string;
+  total_records: number;
+  processed_records: number;
+  rejected_records: number;
+  error_message: string;
+};
+
+type Success<T> = { success: true; data: T; message: string };
+type Failure = { success: false; error: { code: string; message: string; field: string | null } };
+
+export class ApiError extends Error {}
+
+function csrfToken(): string {
+  const match = document.cookie.match(/(?:^|; )csrf_token=([^;]*)/);
+  return match ? decodeURIComponent(match[1]) : "";
+}
+
+async function read<T>(response: Response): Promise<T> {
+  const body = (await response.json()) as Success<T> | Failure;
+  if (!body.success) {
+    throw new ApiError(body.error.message);
+  }
+  return body.data;
+}
+
+export async function listJobs(): Promise<{ items: Job[]; total: number }> {
+  const response = await fetch("/api/v1/ingestions", { credentials: "include" });
+  return read<{ items: Job[]; total: number }>(response);
+}
+
+export async function uploadCsv(datasetId: string, file: File): Promise<Job> {
+  const form = new FormData();
+  form.append("file", file);
+  // No Content-Type: the browser must set the multipart boundary itself.
+  const response = await fetch(`/api/v1/datasets/${datasetId}/ingestions/upload`, {
+    method: "POST",
+    body: form,
+    credentials: "include",
+    headers: { "X-CSRF-Token": csrfToken() },
+  });
+  return read<Job>(response);
+}

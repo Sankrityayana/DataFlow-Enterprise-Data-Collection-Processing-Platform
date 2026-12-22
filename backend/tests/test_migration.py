@@ -35,6 +35,9 @@ def test_migration_compiles_to_postgres_ddl():
     assert "CREATE TABLE dataset_schemas" in sql
     assert "CREATE TABLE dataset_permissions" in sql
     assert "JSONB" in sql
+    assert "CREATE TABLE ingestion_jobs" in sql
+    assert "CREATE TABLE raw_records" in sql
+    assert "CREATE TABLE idempotency_keys" in sql
     assert "TIMESTAMP WITH TIME ZONE" in sql
     assert "AUTOINCREMENT" not in sql
 
