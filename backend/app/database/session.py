@@ -7,6 +7,8 @@ from sqlalchemy.pool import StaticPool
 
 from app.core.settings import get_settings
 
+# SQLite is used for tests only and does not enforce foreign keys, so services validate
+# referenced ids explicitly rather than trusting an IntegrityError.
 # A free-tier Postgres caps connections, so the pool stays deliberately small.
 POOL_SIZE = 5
 MAX_OVERFLOW = 2

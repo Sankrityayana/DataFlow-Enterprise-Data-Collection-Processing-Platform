@@ -31,6 +31,10 @@ def test_migration_compiles_to_postgres_ddl():
     assert "CREATE TABLE users" in sql
     assert "CREATE TABLE refresh_tokens" in sql
     assert "CREATE UNIQUE INDEX ix_refresh_tokens_token_hash" in sql
+    assert "CREATE TABLE datasets" in sql
+    assert "CREATE TABLE dataset_schemas" in sql
+    assert "CREATE TABLE dataset_permissions" in sql
+    assert "JSONB" in sql
     assert "TIMESTAMP WITH TIME ZONE" in sql
     assert "AUTOINCREMENT" not in sql
 
