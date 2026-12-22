@@ -28,3 +28,8 @@ def test_users_table_restricts_role_values():
         if isinstance(constraint, CheckConstraint)
     ]
     assert any("ADMIN" in text and "VIEWER" in text for text in checks)
+
+
+def test_refresh_token_hash_is_unique_in_the_model():
+    # The migration creates a unique index; the model must agree or they drift.
+    assert Base.metadata.tables["refresh_tokens"].c.token_hash.unique is True

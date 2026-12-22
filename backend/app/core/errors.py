@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.envelope import error
+from app.core.exceptions import ServiceError
 
 LOCATION_PREFIXES = ("body", "query", "path", "header", "cookie")
 
@@ -25,6 +26,10 @@ def field_name(location: tuple) -> str | None:
 
 
 def register_handlers(app: FastAPI) -> None:
+    @app.exception_handler(ServiceError)
+    async def _on_service(request: Request, exc: ServiceError) -> JSONResponse:
+        return _respond(error(exc.code, exc.message, exc.field), exc.status)
+
     @app.exception_handler(RequestValidationError)
     async def _on_validation(request: Request, exc: RequestValidationError) -> JSONResponse:
         first = exc.errors()[0] if exc.errors() else {}

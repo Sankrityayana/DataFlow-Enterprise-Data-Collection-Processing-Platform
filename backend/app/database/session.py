@@ -1,7 +1,9 @@
+from collections.abc import Iterator
 from functools import lru_cache
 
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from app.core.settings import get_settings
 
@@ -14,7 +16,10 @@ MAX_OVERFLOW = 2
 def get_engine() -> Engine:
     url = get_settings().database_url
     options: dict = {"pool_pre_ping": True}
-    if not url.startswith("sqlite"):
+    if url.startswith("sqlite"):
+        # One shared connection, so an in-memory database survives across threads.
+        options.update(connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    else:
         options.update(pool_size=POOL_SIZE, max_overflow=MAX_OVERFLOW)
     return create_engine(url, **options)
 
@@ -24,5 +29,9 @@ def get_session_factory() -> sessionmaker[Session]:
     return sessionmaker(bind=get_engine(), expire_on_commit=False, class_=Session)
 
 
-def get_session() -> Session:
-    return get_session_factory()()
+def get_session() -> Iterator[Session]:
+    session = get_session_factory()()
+    try:
+        yield session
+    finally:
+        session.close()

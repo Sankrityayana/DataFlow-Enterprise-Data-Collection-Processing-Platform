@@ -2,17 +2,17 @@
 
 import { useEffect, useState } from "react";
 
-import { fetchHealth, type Health } from "@/lib/api";
+import { logout, me, type User } from "@/lib/session";
 
 export default function Home() {
-  const [health, setHealth] = useState<Health | null>(null);
+  const [user, setUser] = useState<User | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    fetchHealth()
+    me()
       .then((data) => {
-        if (active) setHealth(data);
+        if (active) setUser(data);
       })
       .catch((error: Error) => {
         if (active) setFailure(error.message);
@@ -21,6 +21,12 @@ export default function Home() {
       active = false;
     };
   }, []);
+
+  async function signOut() {
+    await logout();
+    setUser(null);
+    setFailure("signed out");
+  }
 
   return (
     <main className="mx-auto flex min-h-screen max-w-2xl flex-col justify-center gap-6 px-6">
@@ -32,25 +38,29 @@ export default function Home() {
       </header>
 
       <section className="rounded-lg border border-slate-200 bg-white p-6">
-        <h2 className="text-sm font-medium uppercase tracking-wide text-slate-500">
-          Backend status
-        </h2>
-        {failure ? (
-          <p className="mt-2 text-red-700">API unreachable: {failure}</p>
-        ) : health ? (
-          <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">
-            <dt className="text-slate-500">Service</dt>
-            <dd className="font-medium">{health.status}</dd>
-            <dt className="text-slate-500">Database</dt>
-            <dd className="font-medium">{health.database}</dd>
-          </dl>
+        <h2 className="text-sm font-medium uppercase tracking-wide text-slate-500">Session</h2>
+        {user ? (
+          <div className="mt-3 flex flex-col gap-2 text-sm">
+            <p>
+              Signed in as <span className="font-medium">{user.email}</span> ({user.role})
+            </p>
+            <button
+              type="button"
+              onClick={signOut}
+              className="w-fit rounded border border-slate-300 px-3 py-1 text-sm"
+            >
+              Sign out
+            </button>
+          </div>
         ) : (
-          <p className="mt-2 text-slate-500">Checking…</p>
+          <p className="mt-2 text-sm text-slate-600">
+            {failure ?? "Checking…"} — <a className="underline" href="/login">sign in</a>
+          </p>
         )}
       </section>
 
       <p className="text-sm text-slate-500">
-        Phase 1 of 9. Authentication, ingestion and processing are not built yet.
+        Phase 2a of 9. Datasets, ingestion and processing are not built yet.
       </p>
     </main>
   );

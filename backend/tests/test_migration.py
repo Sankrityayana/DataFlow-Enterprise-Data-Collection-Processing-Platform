@@ -29,6 +29,8 @@ def test_migration_compiles_to_postgres_ddl():
     assert result.returncode == 0, result.stderr
     sql = result.stdout
     assert "CREATE TABLE users" in sql
+    assert "CREATE TABLE refresh_tokens" in sql
+    assert "CREATE UNIQUE INDEX ix_refresh_tokens_token_hash" in sql
     assert "TIMESTAMP WITH TIME ZONE" in sql
     assert "AUTOINCREMENT" not in sql
 

@@ -11,15 +11,21 @@ os.environ.setdefault("CORS_ORIGINS", '["http://localhost:3000"]')
 
 
 @pytest.fixture(autouse=True)
-def clear_caches():
-    # Both are lru_cached for the process, so a test that changes env must reset them.
+def fresh_database():
+    from app import models  # noqa: F401
+    from app.core.ratelimit import LOGIN_LIMITER
     from app.core.settings import get_settings
+    from app.database.base import Base
     from app.database.session import get_engine, get_session_factory
 
+    # Settings and the engine are cached per process, so each test starts clean.
     get_settings.cache_clear()
     get_engine.cache_clear()
     get_session_factory.cache_clear()
+    Base.metadata.create_all(get_engine())
+    LOGIN_LIMITER.reset()
     yield
     get_settings.cache_clear()
     get_engine.cache_clear()
     get_session_factory.cache_clear()
+    LOGIN_LIMITER.reset()
