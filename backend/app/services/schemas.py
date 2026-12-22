@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import ServiceError
 from app.models import Dataset, DatasetSchema, User
 from app.processors.cross_rules import OPERATORS, RULE_TYPES
+from app.services import audit as audit_service
 
 FIELD_TYPES = ("string", "integer", "decimal", "boolean", "date", "datetime", "email")
 
@@ -80,6 +81,9 @@ def create_version(
         created_by=author.id,
     )
     session.add(schema)
+    audit_service.record(
+        session, author, "schema.create", "dataset", dataset.id, {"version": next_version}
+    )
     # Published versions are immutable; a change is a new version and nothing else.
     dataset.current_schema_version = next_version
     try:

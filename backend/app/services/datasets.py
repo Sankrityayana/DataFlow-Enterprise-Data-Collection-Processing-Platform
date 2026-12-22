@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import ServiceError
 from app.models import Dataset, DatasetPermission, User
+from app.services import audit as audit_service
 
 MAX_LIMIT = 100
 
@@ -26,6 +27,17 @@ def create(session: Session, owner: User, name: str, description: str, source_ty
     )
     session.add(dataset)
     try:
+        # Flushed so the row has an id: an audit entry that cannot be joined to its
+        # entity is not an audit trail. Inside the try, so a duplicate still maps to 409.
+        session.flush()
+        audit_service.record(
+            session,
+            owner,
+            "dataset.create",
+            "dataset",
+            dataset.id,
+            {"name": name, "source_type": source_type},
+        )
         session.commit()
     except IntegrityError as exc:
         session.rollback()
@@ -66,12 +78,19 @@ def list_for(
 
 
 def update(
-    session: Session, dataset: Dataset, name: str | None, description: str | None
+    session: Session,
+    dataset: Dataset,
+    name: str | None,
+    description: str | None,
+    actor: User | None = None,
 ) -> Dataset:
     if name is not None:
         dataset.name = name
     if description is not None:
         dataset.description = description
+    audit_service.record(
+        session, actor, "dataset.update", "dataset", dataset.id, {"name": dataset.name}
+    )
     try:
         session.commit()
     except IntegrityError as exc:
@@ -83,14 +102,17 @@ def update(
     return dataset
 
 
-def archive(session: Session, dataset: Dataset) -> Dataset:
+def archive(session: Session, dataset: Dataset, actor: User | None = None) -> Dataset:
     dataset.status = "ARCHIVED"
+    audit_service.record(session, actor, "dataset.archive", "dataset", dataset.id)
     session.commit()
     session.refresh(dataset)
     return dataset
 
 
-def grant(session: Session, dataset: Dataset, user_id, level: str) -> DatasetPermission:
+def grant(
+    session: Session, dataset: Dataset, user_id, level: str, actor: User | None = None
+) -> DatasetPermission:
     # Checked explicitly: SQLite does not enforce foreign keys, so a missing user would
     # otherwise be stored as an orphan row instead of a clear 404.
     if session.get(User, user_id) is None:
@@ -102,15 +124,21 @@ def grant(session: Session, dataset: Dataset, user_id, level: str) -> DatasetPer
     )
     if existing is not None:
         existing.level = level
+        audit_service.record(
+            session, actor, "dataset.permission.grant", "dataset", dataset.id, {"level": level}
+        )
         session.commit()
         return existing
     permission = DatasetPermission(dataset_id=dataset.id, user_id=user_id, level=level)
     session.add(permission)
+    audit_service.record(
+        session, actor, "dataset.permission.grant", "dataset", dataset.id, {"level": level}
+    )
     session.commit()
     return permission
 
 
-def revoke(session: Session, dataset: Dataset, user_id) -> None:
+def revoke(session: Session, dataset: Dataset, user_id, actor: User | None = None) -> None:
     existing = session.scalar(
         select(DatasetPermission).where(
             DatasetPermission.dataset_id == dataset.id, DatasetPermission.user_id == user_id
@@ -119,4 +147,5 @@ def revoke(session: Session, dataset: Dataset, user_id) -> None:
     if existing is None:
         raise ServiceError("PERMISSION_NOT_FOUND", "that user has no permission here", 404)
     session.delete(existing)
+    audit_service.record(session, actor, "dataset.permission.revoke", "dataset", dataset.id)
     session.commit()

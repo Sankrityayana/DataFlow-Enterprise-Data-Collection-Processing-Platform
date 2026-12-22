@@ -90,7 +90,7 @@ def update_dataset(
     session: Session = Depends(get_session),
 ) -> dict:
     dataset = dataset_access(session, user, dataset_id, "MANAGE")
-    updated = dataset_service.update(session, dataset, payload.name, payload.description)
+    updated = dataset_service.update(session, dataset, payload.name, payload.description, user)
     return success(_present(updated), "dataset updated")
 
 
@@ -101,7 +101,7 @@ def archive_dataset(
     session: Session = Depends(get_session),
 ) -> dict:
     dataset = dataset_access(session, user, dataset_id, "MANAGE")
-    archived = dataset_service.archive(session, dataset)
+    archived = dataset_service.archive(session, dataset, user)
     return success(_present(archived), "dataset archived")
 
 
@@ -147,7 +147,7 @@ def grant_permission(
     session: Session = Depends(get_session),
 ) -> dict:
     dataset = dataset_access(session, user, dataset_id, "MANAGE")
-    permission = dataset_service.grant(session, dataset, payload.user_id, payload.level)
+    permission = dataset_service.grant(session, dataset, payload.user_id, payload.level, user)
     return success({"user_id": str(permission.user_id), "level": permission.level}, "granted")
 
 
@@ -159,5 +159,5 @@ def revoke_permission(
     session: Session = Depends(get_session),
 ) -> dict:
     dataset = dataset_access(session, user, dataset_id, "MANAGE")
-    dataset_service.revoke(session, dataset, user_id)
+    dataset_service.revoke(session, dataset, user_id, user)
     return success(None, "revoked")

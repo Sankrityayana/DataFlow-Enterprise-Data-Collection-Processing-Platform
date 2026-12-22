@@ -1,3 +1,4 @@
+from app.models.audit_log import AuditLog
 from app.models.dataset import SOURCE_TYPES, STATUSES, Dataset
 from app.models.dataset_permission import PERMISSION_LEVELS, DatasetPermission
 from app.models.dataset_schema import DatasetSchema
@@ -15,6 +16,7 @@ __all__ = [
     "SEVERITIES",
     "SOURCE_TYPES",
     "STATUSES",
+    "AuditLog",
     "Dataset",
     "DatasetPermission",
     "DatasetSchema",

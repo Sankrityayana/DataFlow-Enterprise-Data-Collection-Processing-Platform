@@ -13,6 +13,7 @@ from app.core.storage import Storage, content_key
 from app.models import Dataset, IdempotencyKey, IngestionJob, RawRecord, User
 from app.processors.csv_reader import read_csv
 from app.processors.json_reader import columns_of, read_json
+from app.services import audit as audit_service
 from app.services import schemas as schema_service
 from app.services import validation as validation_service
 
@@ -114,6 +115,14 @@ def _persist(
             )
             for index, row in enumerate(rows, start=1)
         ]
+    )
+    audit_service.record(
+        session,
+        user,
+        "ingestion.submit",
+        "ingestion_job",
+        job.id,
+        {"source_type": source_type, "records": len(rows)},
     )
     if idempotency_key:
         session.add(IdempotencyKey(user_id=user.id, key=idempotency_key, job_id=job.id))

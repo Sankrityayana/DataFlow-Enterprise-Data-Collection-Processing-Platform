@@ -1,0 +1,139 @@
+# API specification
+
+Generated from the running application. Regenerate with
+`python backend/scripts/dump_openapi.py` rather than editing by hand.
+
+Version 0.1.0.
+
+Every response uses one envelope:
+
+```json
+{"success": true, "data": {}, "message": ""}
+{"success": false, "error": {"code": "", "message": "", "field": null}}
+```
+
+Writes are cookie-authenticated and require an `X-CSRF-Token` header matching the
+`csrf_token` cookie.
+
+## `/api/v1/audit-logs`
+
+- **GET** — List Audit Logs
+  - query `entity_type`
+  - query `entity_id`
+  - query `action`
+  - query `limit`
+  - query `offset`
+
+## `/api/v1/auth/login`
+
+- **POST** — Login
+  - body `application/json`
+
+## `/api/v1/auth/logout`
+
+- **POST** — Logout
+
+## `/api/v1/auth/me`
+
+- **GET** — Me
+
+## `/api/v1/auth/refresh`
+
+- **POST** — Refresh
+
+## `/api/v1/auth/register`
+
+- **POST** — Register
+  - body `application/json`
+
+## `/api/v1/datasets`
+
+- **GET** — List Datasets
+  - query `search`
+  - query `status`
+  - query `limit`
+  - query `offset`
+- **POST** — Create Dataset
+  - body `application/json`
+
+## `/api/v1/datasets/{dataset_id}`
+
+- **GET** — Get Dataset
+  - query `dataset_id`
+- **PATCH** — Update Dataset
+  - query `dataset_id`
+  - body `application/json`
+
+## `/api/v1/datasets/{dataset_id}/archive`
+
+- **POST** — Archive Dataset
+  - query `dataset_id`
+
+## `/api/v1/datasets/{dataset_id}/ingestions/records`
+
+- **POST** — Ingest Records
+  - query `dataset_id`
+  - query `x-idempotency-key`
+  - body `application/json`
+
+## `/api/v1/datasets/{dataset_id}/ingestions/upload`
+
+- **POST** — Upload File
+  - query `dataset_id`
+  - query `x-idempotency-key`
+  - body `multipart/form-data`
+
+## `/api/v1/datasets/{dataset_id}/permissions`
+
+- **POST** — Grant Permission
+  - query `dataset_id`
+  - body `application/json`
+
+## `/api/v1/datasets/{dataset_id}/permissions/{user_id}`
+
+- **DELETE** — Revoke Permission
+  - query `dataset_id`
+  - query `user_id`
+
+## `/api/v1/datasets/{dataset_id}/schemas`
+
+- **GET** — List Schemas
+  - query `dataset_id`
+- **POST** — Create Schema
+  - query `dataset_id`
+  - body `application/json`
+
+## `/api/v1/datasets/{dataset_id}/schemas/{version}`
+
+- **GET** — Get Schema
+  - query `dataset_id`
+  - query `version`
+
+## `/api/v1/health`
+
+- **GET** — Health
+
+## `/api/v1/ingestions`
+
+- **GET** — List Ingestions
+  - query `dataset_id`
+  - query `limit`
+  - query `offset`
+
+## `/api/v1/ingestions/{job_id}`
+
+- **GET** — Get Ingestion
+  - query `job_id`
+
+## `/api/v1/ingestions/{job_id}/issues`
+
+- **GET** — List Issues
+  - query `job_id`
+  - query `severity`
+  - query `limit`
+  - query `offset`
+
+## `/api/v1/ingestions/{job_id}/report`
+
+- **GET** — Job Report
+  - query `job_id`

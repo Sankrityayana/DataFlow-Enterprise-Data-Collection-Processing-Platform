@@ -16,6 +16,7 @@ from app.core.security import (
 )
 from app.core.settings import get_settings
 from app.models import RefreshToken, User
+from app.services import audit as audit_service
 
 DEFAULT_ROLE = "VIEWER"
 
@@ -42,6 +43,8 @@ def register(session: Session, email: str, password: str) -> User:
     )
     session.add(user)
     try:
+        session.flush()
+        audit_service.record(session, user, "auth.register", "user", user.id, {"email": user.email})
         session.commit()
     except IntegrityError as exc:
         session.rollback()
@@ -71,11 +74,22 @@ def login(session: Session, email: str, password: str) -> tuple[User, str, str]:
     candidate_hash = user.password_hash if user is not None else _DUMMY_HASH
     matches = verify_password(password, candidate_hash)
     if user is None or not matches:
+        audit_service.record(
+            session,
+            None,
+            "auth.login_failed",
+            "user",
+            "",
+            {"email": email.lower()[:255]},
+        )
+        session.commit()
         raise ServiceError("INVALID_CREDENTIALS", "email or password is incorrect", 401)
     if not user.is_active:
         # 403, not 401: they proved who they are and are not permitted to sign in.
         raise ServiceError("ACCOUNT_INACTIVE", "this account is disabled", 403)
     access, refresh = _issue_tokens(session, user)
+    audit_service.record(session, user, "auth.login", "user", user.id, {"email": user.email})
+    session.commit()
     return user, access, refresh
 
 
@@ -99,6 +113,8 @@ def rotate(session: Session, raw_refresh: str) -> tuple[User, str, str]:
     stored.revoked_at = _now()
     session.commit()
     access, refresh = _issue_tokens(session, user)
+    audit_service.record(session, user, "auth.refresh", "user", user.id, {"email": user.email})
+    session.commit()
     return user, access, refresh
 
 
@@ -108,6 +124,9 @@ def revoke(session: Session, raw_refresh: str) -> None:
     )
     if stored is not None and stored.revoked_at is None:
         stored.revoked_at = _now()
+        audit_service.record(
+            session, session.get(User, stored.user_id), "auth.logout", "user", stored.user_id
+        )
         session.commit()
 
 
