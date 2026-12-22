@@ -1,7 +1,8 @@
 import uuid
 from datetime import datetime
+from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class JobResponse(BaseModel):
@@ -15,3 +16,8 @@ class JobResponse(BaseModel):
     rejected_records: int
     error_message: str
     created_at: datetime | None = None
+
+
+class RecordsRequest(BaseModel):
+    source: str = Field(default="external_application", max_length=300)
+    records: list[dict[str, Any]]

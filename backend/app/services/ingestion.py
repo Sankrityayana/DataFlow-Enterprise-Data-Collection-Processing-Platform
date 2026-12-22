@@ -1,7 +1,9 @@
 import hashlib
+import json
 from datetime import UTC, datetime
+from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -10,10 +12,12 @@ from app.core.settings import get_settings
 from app.core.storage import Storage, content_key
 from app.models import Dataset, IdempotencyKey, IngestionJob, RawRecord, User
 from app.processors.csv_reader import read_csv
+from app.processors.json_reader import columns_of, read_json
 from app.services import schemas as schema_service
 
-ALLOWED_SUFFIXES = (".csv",)
+ALLOWED_SUFFIXES = (".csv", ".json")
 SNIFF_BYTES = 8192
+MAX_RECORDS_PER_REQUEST = 1000
 # Match the column widths: SQLite ignores them, Postgres raises, so check in code.
 MAX_FILENAME_CHARS = 300
 MAX_IDEMPOTENCY_KEY_CHARS = 200
@@ -33,79 +37,62 @@ def _replay(session: Session, user: User, key: str) -> IngestionJob | None:
     return session.get(IngestionJob, record.job_id)
 
 
-def _required_columns(session: Session, dataset: Dataset) -> set[str]:
-    schema = schema_service.get_version(session, dataset, dataset.current_schema_version)
-    fields = schema.definition.get("fields", [])
-    return {field["name"] for field in fields if field.get("required")}
-
-
-def submit_csv(
-    session: Session,
-    user: User,
-    dataset: Dataset,
-    filename: str,
-    content: bytes,
-    storage: Storage,
-    idempotency_key: str | None = None,
-) -> tuple[IngestionJob, bool]:
+def _guard_dataset(dataset: Dataset) -> None:
     if dataset.status == "ARCHIVED":
         raise ServiceError("DATASET_ARCHIVED", "this dataset is archived", 409)
     if dataset.current_schema_version == 0:
         # Ingesting without a contract would store exactly the unvalidated dump this exists to stop.
         raise ServiceError("SCHEMA_REQUIRED", "define a schema before ingesting", 409)
 
-    if idempotency_key:
-        if len(idempotency_key) > MAX_IDEMPOTENCY_KEY_CHARS:
-            raise ServiceError(
-                "IDEMPOTENCY_KEY_TOO_LONG",
-                f"the idempotency key exceeds {MAX_IDEMPOTENCY_KEY_CHARS} characters",
-                422,
-            )
-        existing = _replay(session, user, idempotency_key)
-        if existing is not None:
-            return existing, True
 
-    if len(filename) > MAX_FILENAME_CHARS:
+def _guard_key(key: str | None) -> None:
+    if key and len(key) > MAX_IDEMPOTENCY_KEY_CHARS:
         raise ServiceError(
-            "FILENAME_TOO_LONG", f"the filename exceeds {MAX_FILENAME_CHARS} characters", 422
+            "IDEMPOTENCY_KEY_TOO_LONG",
+            f"the idempotency key exceeds {MAX_IDEMPOTENCY_KEY_CHARS} characters",
+            422,
         )
 
-    if not content:
-        raise ServiceError("EMPTY_FILE", "the file is empty", 422)
-    if len(content) > get_settings().upload_max_bytes:
-        raise ServiceError(
-            "FILE_TOO_LARGE",
-            f"the file exceeds the {get_settings().upload_max_bytes} byte limit",
-            413,
-        )
-    if _suffix(filename) not in ALLOWED_SUFFIXES:
-        raise ServiceError("UNSUPPORTED_FILE", "only .csv files are accepted", 422)
-    if b"\x00" in content[:SNIFF_BYTES]:
-        raise ServiceError("BINARY_FILE", "the file looks binary, not CSV", 422)
 
-    parsed = read_csv(content)
-    missing = _required_columns(session, dataset) - set(parsed.header)
+def _check_required(session: Session, dataset: Dataset, present: set[str]) -> None:
+    schema = schema_service.get_version(session, dataset, dataset.current_schema_version)
+    required = {
+        field["name"] for field in schema.definition.get("fields", []) if field.get("required")
+    }
+    missing = required - present
     if missing:
         raise ServiceError(
             "MISSING_COLUMNS", f"missing required columns: {', '.join(sorted(missing))}", 422
         )
 
-    digest = hashlib.sha256(content).hexdigest()
-    key = content_key(f"datasets/{dataset.id}", content, filename)
+
+def _persist(
+    session: Session,
+    user: User,
+    dataset: Dataset,
+    *,
+    source_type: str,
+    source_reference: str,
+    rows: list[dict[str, Any]],
+    content: bytes,
+    storage: Storage,
+    idempotency_key: str | None,
+) -> tuple[IngestionJob, bool]:
+    key = content_key(f"datasets/{dataset.id}", content, source_reference)
     storage.put(key, content)
 
     now = datetime.now(UTC)
     job = IngestionJob(
         dataset_id=dataset.id,
         submitted_by=user.id,
-        source_type="CSV",
-        source_reference=filename,
+        source_type=source_type,
+        source_reference=source_reference,
         storage_key=key,
-        content_sha256=digest,
+        content_sha256=hashlib.sha256(content).hexdigest(),
         # Parsing is synchronous until the worker exists in phase 7.
         status="COMPLETED",
-        total_records=parsed.total_rows,
-        processed_records=parsed.total_rows,
+        total_records=len(rows),
+        processed_records=len(rows),
         rejected_records=0,
         started_at=now,
         completed_at=now,
@@ -122,7 +109,7 @@ def submit_csv(
                 payload=row,
                 row_number=index,
             )
-            for index, row in enumerate(parsed.rows, start=1)
+            for index, row in enumerate(rows, start=1)
         ]
     )
     if idempotency_key:
@@ -140,14 +127,125 @@ def submit_csv(
     return job, False
 
 
+def submit_upload(
+    session: Session,
+    user: User,
+    dataset: Dataset,
+    filename: str,
+    content: bytes,
+    storage: Storage,
+    idempotency_key: str | None = None,
+) -> tuple[IngestionJob, bool]:
+    _guard_dataset(dataset)
+    _guard_key(idempotency_key)
+
+    if idempotency_key:
+        existing = _replay(session, user, idempotency_key)
+        if existing is not None:
+            return existing, True
+
+    if len(filename) > MAX_FILENAME_CHARS:
+        raise ServiceError(
+            "FILENAME_TOO_LONG", f"the filename exceeds {MAX_FILENAME_CHARS} characters", 422
+        )
+    if not content:
+        raise ServiceError("EMPTY_FILE", "the file is empty", 422)
+    if len(content) > get_settings().upload_max_bytes:
+        raise ServiceError(
+            "FILE_TOO_LARGE",
+            f"the file exceeds the {get_settings().upload_max_bytes} byte limit",
+            413,
+        )
+
+    suffix = _suffix(filename)
+    if suffix not in ALLOWED_SUFFIXES:
+        raise ServiceError("UNSUPPORTED_FILE", "only .csv and .json files are accepted", 422)
+    if suffix == ".csv" and b"\x00" in content[:SNIFF_BYTES]:
+        raise ServiceError("BINARY_FILE", "the file looks binary, not CSV", 422)
+
+    if suffix == ".json":
+        parsed = read_json(content)
+        rows: list[dict[str, Any]] = parsed.rows
+        present = columns_of(rows)
+        source_type = "JSON"
+    else:
+        csv_rows = read_csv(content)
+        rows = list(csv_rows.rows)
+        present = set(csv_rows.header)
+        source_type = "CSV"
+
+    _check_required(session, dataset, present)
+    return _persist(
+        session,
+        user,
+        dataset,
+        source_type=source_type,
+        source_reference=filename,
+        rows=rows,
+        content=content,
+        storage=storage,
+        idempotency_key=idempotency_key,
+    )
+
+
+def submit_records(
+    session: Session,
+    user: User,
+    dataset: Dataset,
+    records: list[dict[str, Any]],
+    source: str,
+    storage: Storage,
+    idempotency_key: str | None = None,
+) -> tuple[IngestionJob, bool]:
+    _guard_dataset(dataset)
+    _guard_key(idempotency_key)
+
+    if idempotency_key:
+        existing = _replay(session, user, idempotency_key)
+        if existing is not None:
+            return existing, True
+
+    if not records:
+        raise ServiceError("NO_ROWS", "no records were submitted", 422)
+    if len(records) > MAX_RECORDS_PER_REQUEST:
+        raise ServiceError(
+            "TOO_MANY_RECORDS",
+            f"a request carries at most {MAX_RECORDS_PER_REQUEST} records",
+            422,
+        )
+
+    rows = [{str(key): value for key, value in record.items()} for record in records]
+
+    # Stored as an object too, so an API submission is as traceable as a file.
+    content = json.dumps(rows, separators=(",", ":"), sort_keys=True).encode()
+    # The record cap alone bounds nothing: a thousand records can still carry gigabytes.
+    if len(content) > get_settings().upload_max_bytes:
+        raise ServiceError(
+            "REQUEST_TOO_LARGE",
+            f"the payload exceeds the {get_settings().upload_max_bytes} byte limit",
+            413,
+        )
+
+    _check_required(session, dataset, columns_of(rows))
+    return _persist(
+        session,
+        user,
+        dataset,
+        source_type="API",
+        source_reference=source[:MAX_FILENAME_CHARS] or "api",
+        rows=rows,
+        content=content,
+        storage=storage,
+        idempotency_key=idempotency_key,
+    )
+
+
 def list_jobs(
     session: Session,
     dataset_ids: list,
     limit: int = 50,
     offset: int = 0,
 ) -> tuple[list[IngestionJob], int]:
-    from sqlalchemy import func
-
     # Always filtered, never conditionally: an empty list must mean "nothing visible", and a
     # dropped filter here would show one tenant every other tenant's jobs.
     conditions = [IngestionJob.dataset_id.in_(dataset_ids)]

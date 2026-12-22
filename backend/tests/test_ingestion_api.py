@@ -190,3 +190,110 @@ def test_a_user_with_no_datasets_sees_no_jobs(client):
     listed = client.get("/api/v1/ingestions").json()["data"]
     assert listed["total"] == 0
     assert listed["items"] == []
+
+
+def test_a_json_upload_is_accepted(client):
+    sign_in(client)
+    dataset_id = make_dataset(client)
+    body = b'[{"record_id": 1, "email": "a@example.com"}]'
+    response = client.post(
+        f"/api/v1/datasets/{dataset_id}/ingestions/upload",
+        files={"file": ("upload.json", body, "application/json")},
+        headers={"X-CSRF-Token": csrf(client)},
+    )
+    assert response.status_code == 201
+    assert response.json()["data"]["source_type"] == "JSON"
+
+
+def test_an_xlsx_upload_is_refused(client):
+    sign_in(client)
+    dataset_id = make_dataset(client)
+    response = client.post(
+        f"/api/v1/datasets/{dataset_id}/ingestions/upload",
+        files={"file": ("upload.xlsx", b"PK\x03\x04", "application/vnd.ms-excel")},
+        headers={"X-CSRF-Token": csrf(client)},
+    )
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "UNSUPPORTED_FILE"
+
+
+def test_records_can_be_submitted_over_the_api(client):
+    sign_in(client)
+    dataset_id = make_dataset(client)
+    response = client.post(
+        f"/api/v1/datasets/{dataset_id}/ingestions/records",
+        json={
+            "source": "external_application",
+            "records": [{"record_id": 4, "email": "d@example.com"}],
+        },
+        headers={"X-CSRF-Token": csrf(client)},
+    )
+    assert response.status_code == 201
+    body = response.json()["data"]
+    assert body["source_type"] == "API"
+    assert body["total_records"] == 1
+
+
+def test_api_records_replay_on_the_idempotency_key(client):
+    sign_in(client)
+    dataset_id = make_dataset(client)
+    payload = {"source": "app", "records": [{"record_id": 1, "email": "a@example.com"}]}
+    first = client.post(
+        f"/api/v1/datasets/{dataset_id}/ingestions/records",
+        json=payload,
+        headers={"X-CSRF-Token": csrf(client), "X-Idempotency-Key": "rest-1"},
+    ).json()["data"]["id"]
+    again = client.post(
+        f"/api/v1/datasets/{dataset_id}/ingestions/records",
+        json=payload,
+        headers={"X-CSRF-Token": csrf(client), "X-Idempotency-Key": "rest-1"},
+    )
+    assert again.json()["data"]["id"] == first
+    assert again.json()["message"] == "already ingested"
+
+
+def test_records_over_the_cap_are_refused(client):
+    sign_in(client)
+    dataset_id = make_dataset(client)
+    records = [{"record_id": i, "email": "a@example.com"} for i in range(1001)]
+    response = client.post(
+        f"/api/v1/datasets/{dataset_id}/ingestions/records",
+        json={"source": "app", "records": records},
+        headers={"X-CSRF-Token": csrf(client)},
+    )
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "TOO_MANY_RECORDS"
+
+
+def grant_view(client, dataset_id, email, role="VIEWER"):
+    client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf(client)})
+    sign_in(client, email, role=role)
+    user_id = client.get("/api/v1/auth/me").json()["data"]["id"]
+    client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf(client)})
+    sign_in(client, "root@example.com", role="ADMIN")
+    client.post(
+        f"/api/v1/datasets/{dataset_id}/permissions",
+        json={"user_id": user_id, "level": "VIEW"},
+        headers={"X-CSRF-Token": csrf(client)},
+    )
+    client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf(client)})
+    sign_in(client, email, role=role)
+
+
+def test_a_view_only_user_cannot_upload(client):
+    sign_in(client)
+    dataset_id = make_dataset(client)
+    grant_view(client, dataset_id, "viewer@example.com")
+    assert upload(client, dataset_id).status_code == 404
+
+
+def test_a_view_only_user_cannot_submit_records(client):
+    sign_in(client)
+    dataset_id = make_dataset(client)
+    grant_view(client, dataset_id, "viewer@example.com")
+    response = client.post(
+        f"/api/v1/datasets/{dataset_id}/ingestions/records",
+        json={"source": "app", "records": [{"record_id": 1, "email": "a@example.com"}]},
+        headers={"X-CSRF-Token": csrf(client)},
+    )
+    assert response.status_code == 404

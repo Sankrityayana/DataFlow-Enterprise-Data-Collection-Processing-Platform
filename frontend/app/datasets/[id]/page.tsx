@@ -125,7 +125,7 @@ export default function DatasetDetailPage() {
       >
         <input
           type="file"
-          accept=".csv"
+          accept=".csv,.json"
           onChange={(event) => setFile(event.target.files?.[0] ?? null)}
           className="text-sm"
         />

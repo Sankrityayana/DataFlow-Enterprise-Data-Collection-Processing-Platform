@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from app.core.exceptions import ServiceError
@@ -31,7 +33,7 @@ def world(tmp_path):
 
 
 def submit(session, owner, dataset, storage, content=CSV, filename="upload.csv", key=None):
-    return ingestion_service.submit_csv(session, owner, dataset, filename, content, storage, key)
+    return ingestion_service.submit_upload(session, owner, dataset, filename, content, storage, key)
 
 
 def test_a_valid_file_creates_a_job_and_its_rows(world):
@@ -178,3 +180,92 @@ def test_a_racing_idempotency_key_is_a_conflict_not_a_crash(world):
         submit(session, owner, dataset, storage, key="raced")
     assert caught.value.code == "IDEMPOTENCY_CONFLICT"
     assert caught.value.status == 409
+
+
+JSON_BODY = (
+    b'[{"record_id": 1, "email": "a@example.com"}, {"record_id": 2, "email": "b@example.com"}]'
+)
+
+
+def test_a_json_file_creates_a_job_and_its_rows(world):
+    session, owner, dataset, storage = world
+    job, replayed = submit(
+        session, owner, dataset, storage, content=JSON_BODY, filename="upload.json"
+    )
+    assert replayed is False
+    assert job.source_type == "JSON"
+    assert job.total_records == 2
+    rows = session.query(RawRecord).filter_by(job_id=job.id).all()
+    assert rows[0].payload["email"] == "a@example.com"
+    assert rows[0].payload["record_id"] == 1
+
+
+def test_a_json_file_missing_a_required_column_is_refused(world):
+    session, owner, dataset, storage = world
+    with pytest.raises(ServiceError) as caught:
+        submit(session, owner, dataset, storage, content=b'[{"record_id": 1}]', filename="u.json")
+    assert caught.value.code == "MISSING_COLUMNS"
+    assert "email" in caught.value.message
+
+
+def test_submitted_records_create_a_job(world):
+    session, owner, dataset, storage = world
+    records = [{"record_id": 9, "email": "z@example.com"}]
+    job, replayed = ingestion_service.submit_records(
+        session, owner, dataset, records, "external_app", storage
+    )
+    assert replayed is False
+    assert job.source_type == "API"
+    assert job.source_reference == "external_app"
+    assert job.total_records == 1
+
+
+def test_an_api_submission_is_stored_like_a_file(world):
+    session, owner, dataset, storage = world
+    job, _ = ingestion_service.submit_records(
+        session, owner, dataset, [{"record_id": 1, "email": "a@example.com"}], "app", storage
+    )
+    assert storage.exists(job.storage_key)
+    # Content, not just existence: an empty object would pass an existence check.
+    assert json.loads(storage.get(job.storage_key)) == [{"record_id": 1, "email": "a@example.com"}]
+
+
+def test_an_empty_record_list_is_refused(world):
+    session, owner, dataset, storage = world
+    with pytest.raises(ServiceError) as caught:
+        ingestion_service.submit_records(session, owner, dataset, [], "app", storage)
+    assert caught.value.code == "NO_ROWS"
+
+
+def test_the_per_request_record_cap_is_enforced(world):
+    session, owner, dataset, storage = world
+    too_many = [{"record_id": i, "email": "a@example.com"} for i in range(1001)]
+    with pytest.raises(ServiceError) as caught:
+        ingestion_service.submit_records(session, owner, dataset, too_many, "app", storage)
+    assert caught.value.code == "TOO_MANY_RECORDS"
+
+
+def test_api_records_are_idempotent(world):
+    session, owner, dataset, storage = world
+    records = [{"record_id": 1, "email": "a@example.com"}]
+    first, _ = ingestion_service.submit_records(
+        session, owner, dataset, records, "app", storage, "k1"
+    )
+    again, replayed = ingestion_service.submit_records(
+        session, owner, dataset, records, "app", storage, "k1"
+    )
+    assert replayed is True
+    assert again.id == first.id
+
+
+def test_a_payload_over_the_byte_limit_is_refused(world, monkeypatch):
+    session, owner, dataset, storage = world
+    monkeypatch.setenv("UPLOAD_MAX_BYTES", "200")
+    from app.core.settings import get_settings
+
+    get_settings.cache_clear()
+    fat = [{"record_id": 1, "email": "a@example.com", "note": "x" * 400}]
+    with pytest.raises(ServiceError) as caught:
+        ingestion_service.submit_records(session, owner, dataset, fat, "app", storage)
+    assert caught.value.code == "REQUEST_TOO_LARGE"
+    assert caught.value.status == 413

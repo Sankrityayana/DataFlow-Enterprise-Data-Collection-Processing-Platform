@@ -11,7 +11,7 @@ from app.core.settings import get_settings
 from app.core.storage import get_storage
 from app.database.session import get_session
 from app.models import Dataset, DatasetPermission, IngestionJob, User
-from app.schemas.ingestion import JobResponse
+from app.schemas.ingestion import JobResponse, RecordsRequest
 from app.services import ingestion as ingestion_service
 from app.services.access import dataset_access
 
@@ -36,7 +36,7 @@ def _present(job: IngestionJob) -> dict:
 
 
 @router.post("/datasets/{dataset_id}/ingestions/upload", status_code=201)
-def upload_csv(
+def upload_file(
     dataset_id: UUID,
     file: UploadFile = File(...),
     x_idempotency_key: str | None = Header(default=None),
@@ -46,7 +46,7 @@ def upload_csv(
     dataset = dataset_access(session, user, dataset_id, "MANAGE")
     # Bounded read: a multi-gigabyte upload must not land in memory before it is refused.
     content = file.file.read(get_settings().upload_max_bytes + 1)
-    job, replayed = ingestion_service.submit_csv(
+    job, replayed = ingestion_service.submit_upload(
         session,
         user,
         dataset,
@@ -56,6 +56,27 @@ def upload_csv(
         x_idempotency_key,
     )
     return success(_present(job), "already ingested" if replayed else "ingestion accepted")
+
+
+@router.post("/datasets/{dataset_id}/ingestions/records", status_code=201)
+def ingest_records(
+    dataset_id: UUID,
+    payload: RecordsRequest,
+    x_idempotency_key: str | None = Header(default=None),
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    dataset = dataset_access(session, user, dataset_id, "MANAGE")
+    job, replayed = ingestion_service.submit_records(
+        session,
+        user,
+        dataset,
+        payload.records,
+        payload.source,
+        get_storage(),
+        x_idempotency_key,
+    )
+    return success(_present(job), "already ingested" if replayed else "records accepted")
 
 
 @router.get("/ingestions")
