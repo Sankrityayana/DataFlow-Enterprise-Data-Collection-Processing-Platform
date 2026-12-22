@@ -44,7 +44,11 @@ export default function IngestionsPage() {
         <tbody>
           {jobs.map((job) => (
             <tr key={job.id} className="border-b border-slate-100">
-              <td className="py-2">{job.source_reference}</td>
+              <td className="py-2">
+                <a href={`/ingestions/${job.id}`} className="underline">
+                  {job.source_reference}
+                </a>
+              </td>
               <td className="py-2">{job.status}</td>
               <td className="py-2 text-right">{job.total_records}</td>
             </tr>

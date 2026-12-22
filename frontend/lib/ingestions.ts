@@ -45,3 +45,40 @@ export async function uploadCsv(datasetId: string, file: File): Promise<Job> {
   });
   return read<Job>(response);
 }
+
+export type Issue = {
+  id: string;
+  raw_record_id: string;
+  field_name: string;
+  error_code: string;
+  severity: string;
+  message: string;
+};
+
+export type Report = {
+  job_id: string;
+  status: string;
+  schema_version: number;
+  total_records: number;
+  processed_records: number;
+  rejected_records: number;
+  issues: { total: number; by_severity: Record<string, number>; by_code: Record<string, number> };
+  records: Record<string, number>;
+};
+
+export async function getJob(id: string): Promise<Job> {
+  const response = await fetch(`/api/v1/ingestions/${id}`, { credentials: "include" });
+  return read<Job>(response);
+}
+
+export async function getReport(id: string): Promise<Report> {
+  const response = await fetch(`/api/v1/ingestions/${id}/report`, { credentials: "include" });
+  return read<Report>(response);
+}
+
+export async function listIssues(id: string): Promise<{ items: Issue[]; total: number }> {
+  const response = await fetch(`/api/v1/ingestions/${id}/issues?limit=100`, {
+    credentials: "include",
+  });
+  return read<{ items: Issue[]; total: number }>(response);
+}

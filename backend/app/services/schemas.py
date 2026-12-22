@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import ServiceError
 from app.models import Dataset, DatasetSchema, User
+from app.processors.cross_rules import OPERATORS, RULE_TYPES
 
 FIELD_TYPES = ("string", "integer", "decimal", "boolean", "date", "datetime", "email")
 
@@ -27,10 +28,40 @@ def _validate(definition: dict) -> None:
         field_type = field.get("type")
         if field_type not in FIELD_TYPES:
             raise ServiceError(
+                "INVALID_SCHEMA", f"unknown type {field_type!r}", 422, f"fields.{index}.type"
+            )
+
+    rules = definition.get("rules", [])
+    if not isinstance(rules, list):
+        raise ServiceError("INVALID_SCHEMA", "rules must be a list", 422, "rules")
+    for index, rule in enumerate(rules):
+        if not isinstance(rule, dict) or rule.get("type") not in RULE_TYPES:
+            raise ServiceError(
+                "INVALID_SCHEMA", "unknown cross-field rule type", 422, f"rules.{index}.type"
+            )
+        referenced = rule.get("fields", [])
+        if not isinstance(referenced, list) or not referenced:
+            raise ServiceError(
+                "INVALID_SCHEMA", "a rule needs fields", 422, f"rules.{index}.fields"
+            )
+        for name in referenced:
+            if name not in names:
+                raise ServiceError(
+                    "INVALID_SCHEMA",
+                    f"rule references undeclared field {name}",
+                    422,
+                    f"rules.{index}.fields",
+                )
+        if rule.get("target") and rule["target"] not in names:
+            raise ServiceError(
                 "INVALID_SCHEMA",
-                f"unknown type {field_type!r}",
+                f"rule references undeclared field {rule['target']}",
                 422,
-                f"fields.{index}.type",
+                f"rules.{index}.target",
+            )
+        if rule["type"] == "compare_fields" and rule.get("operator") not in OPERATORS:
+            raise ServiceError(
+                "INVALID_SCHEMA", "unknown comparison operator", 422, f"rules.{index}.operator"
             )
 
 

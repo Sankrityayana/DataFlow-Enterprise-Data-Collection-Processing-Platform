@@ -38,6 +38,9 @@ def test_migration_compiles_to_postgres_ddl():
     assert "CREATE TABLE ingestion_jobs" in sql
     assert "CREATE TABLE raw_records" in sql
     assert "CREATE TABLE idempotency_keys" in sql
+    assert "CREATE TABLE validation_issues" in sql
+    assert "ADD COLUMN validation_status VARCHAR(10)" in sql
+    assert "ADD COLUMN schema_version INTEGER" in sql
     assert "TIMESTAMP WITH TIME ZONE" in sql
     assert "AUTOINCREMENT" not in sql
 

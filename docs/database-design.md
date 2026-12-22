@@ -13,6 +13,7 @@ PostgreSQL. UUID primary keys, foreign keys enforced, JSONB only for record payl
 - `ingestion_jobs`
 - `raw_records`
 - `idempotency_keys`
+- `validation_issues`
 <!-- /implemented-tables -->
 
 This block is checked against the SQLAlchemy metadata on every test run, so it cannot drift.

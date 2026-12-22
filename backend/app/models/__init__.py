@@ -6,11 +6,13 @@ from app.models.ingestion_job import JOB_STATUSES, IngestionJob
 from app.models.raw_record import RawRecord
 from app.models.refresh_token import RefreshToken
 from app.models.user import ROLES, User
+from app.models.validation_issue import SEVERITIES, ValidationIssue
 
 __all__ = [
     "JOB_STATUSES",
     "PERMISSION_LEVELS",
     "ROLES",
+    "SEVERITIES",
     "SOURCE_TYPES",
     "STATUSES",
     "Dataset",
@@ -21,4 +23,5 @@ __all__ = [
     "RawRecord",
     "RefreshToken",
     "User",
+    "ValidationIssue",
 ]

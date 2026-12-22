@@ -14,6 +14,7 @@ from app.models import Dataset, IdempotencyKey, IngestionJob, RawRecord, User
 from app.processors.csv_reader import read_csv
 from app.processors.json_reader import columns_of, read_json
 from app.services import schemas as schema_service
+from app.services import validation as validation_service
 
 ALLOWED_SUFFIXES = (".csv", ".json")
 SNIFF_BYTES = 8192
@@ -89,8 +90,10 @@ def _persist(
         source_reference=source_reference,
         storage_key=key,
         content_sha256=hashlib.sha256(content).hexdigest(),
-        # Parsing is synchronous until the worker exists in phase 7.
-        status="COMPLETED",
+        schema_version=dataset.current_schema_version,
+        # PROCESSING until validation finishes: a crash must not leave a job that reads
+        # as clean while its records were never checked.
+        status="PROCESSING",
         total_records=len(rows),
         processed_records=len(rows),
         rejected_records=0,
@@ -123,6 +126,15 @@ def _persist(
         raise ServiceError(
             "IDEMPOTENCY_CONFLICT", "that idempotency key is already in use", 409
         ) from exc
+    session.refresh(job)
+    try:
+        validation_service.validate_job(session, job)
+    except Exception as exc:
+        session.rollback()
+        job.status = "FAILED"
+        job.error_message = f"validation failed: {exc}"[:1000]
+        session.commit()
+        raise
     session.refresh(job)
     return job, False
 

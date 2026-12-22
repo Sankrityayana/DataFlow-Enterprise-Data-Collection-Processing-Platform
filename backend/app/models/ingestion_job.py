@@ -35,6 +35,9 @@ class IngestionJob(Base):
     source_reference: Mapped[str] = mapped_column(String(300), default="")
     storage_key: Mapped[str] = mapped_column(String(300), default="")
     content_sha256: Mapped[str] = mapped_column(String(64), default="")
+    # Which contract this job was validated against, so a later schema change cannot
+    # silently rewrite the meaning of an old result.
+    schema_version: Mapped[int] = mapped_column(default=0)
     status: Mapped[str] = mapped_column(String(30), default="QUEUED", index=True)
     total_records: Mapped[int] = mapped_column(default=0)
     processed_records: Mapped[int] = mapped_column(default=0)

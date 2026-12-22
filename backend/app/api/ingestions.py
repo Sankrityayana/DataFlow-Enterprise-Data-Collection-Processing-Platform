@@ -1,7 +1,8 @@
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Header, Query, UploadFile
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import csrf_protect, current_user
@@ -10,9 +11,11 @@ from app.core.exceptions import ServiceError
 from app.core.settings import get_settings
 from app.core.storage import get_storage
 from app.database.session import get_session
-from app.models import Dataset, DatasetPermission, IngestionJob, User
+from app.models import Dataset, DatasetPermission, IngestionJob, User, ValidationIssue
 from app.schemas.ingestion import JobResponse, RecordsRequest
+from app.schemas.validation import IssueResponse
 from app.services import ingestion as ingestion_service
+from app.services import validation as validation_service
 from app.services.access import dataset_access
 
 router = APIRouter(tags=["ingestions"], dependencies=[Depends(csrf_protect)])
@@ -120,3 +123,60 @@ def get_ingestion(
         raise ServiceError("JOB_NOT_FOUND", "no ingestion job with that id", 404)
     dataset_access(session, user, job.dataset_id)
     return success(_present(job))
+
+
+def _accessible_job(session: Session, user: User, job_id) -> IngestionJob:
+    job = session.get(IngestionJob, job_id)
+    if job is None:
+        raise ServiceError("JOB_NOT_FOUND", "no ingestion job with that id", 404)
+    dataset_access(session, user, job.dataset_id)
+    return job
+
+
+@router.get("/ingestions/{job_id}/issues")
+def list_issues(
+    job_id: UUID,
+    severity: Literal["ERROR", "WARNING"] | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=MAX_LIMIT),
+    offset: int = Query(default=0, ge=0),
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    job = _accessible_job(session, user, job_id)
+    conditions = [ValidationIssue.job_id == job.id]
+    if severity:
+        conditions.append(ValidationIssue.severity == severity)
+
+    total = (
+        session.scalar(select(func.count()).select_from(ValidationIssue).where(*conditions)) or 0
+    )
+    rows = session.scalars(
+        select(ValidationIssue)
+        .where(*conditions)
+        .order_by(ValidationIssue.raw_record_id, ValidationIssue.error_code)
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    items = [
+        IssueResponse(
+            id=row.id,
+            raw_record_id=row.raw_record_id,
+            field_name=row.field_name,
+            error_code=row.error_code,
+            severity=row.severity,
+            message=row.message,
+            original_value=row.original_value,
+        ).model_dump(mode="json")
+        for row in rows
+    ]
+    return success({"items": items, "total": total, "limit": limit, "offset": offset})
+
+
+@router.get("/ingestions/{job_id}/report")
+def job_report(
+    job_id: UUID,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    job = _accessible_job(session, user, job_id)
+    return success(validation_service.report(session, job))
