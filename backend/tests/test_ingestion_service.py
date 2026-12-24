@@ -195,7 +195,7 @@ def test_a_json_file_creates_a_job_and_its_rows(world):
     assert replayed is False
     assert job.source_type == "JSON"
     assert job.total_records == 2
-    rows = session.query(RawRecord).filter_by(job_id=job.id).all()
+    rows = session.query(RawRecord).filter_by(job_id=job.id).order_by(RawRecord.row_number).all()
     assert rows[0].payload["email"] == "a@example.com"
     assert rows[0].payload["record_id"] == 1
 
