@@ -4,8 +4,8 @@ Enterprise data collection, validation and processing platform. Upload CSV or JS
 records through the REST API; the platform validates every record against a versioned schema,
 records each problem it finds, and keeps the original bytes so nothing is lost.
 
-Status: **phases 1 to 4 complete, plus audit trail** — foundation, authentication, datasets and
-schemas, ingestion, and validation. Profiling, cleaning, quarantine and export are next.
+Status: **phases 1 to 7 complete** — authentication, datasets and schemas, ingestion,
+validation, profiling, cleaning, and the background worker. Quarantine and export are next.
 
 ## Problem
 
@@ -28,7 +28,10 @@ declares, and tells them exactly what is wrong, where, and what the original val
 | Validation | Required, type, format, range, length, allowed set, uniqueness, four cross-field rules |
 | Reporting | Per-job issue list and a report whose counts reconcile with it |
 | Audit trail | Every dataset, schema and ingestion action recorded with its actor |
-| Profiling, cleaning, quarantine, export | Not built yet |
+| Profiling | Column statistics, missing rates, duplicates, observed types |
+| Cleaning | Eight operations, four cross-field rules, transformation log |
+| Worker | Postgres-backed queue, batched processing, progress endpoint |
+| Quarantine, export | Not built yet |
 
 ## Architecture
 
@@ -153,7 +156,7 @@ traces to clients, and an audit trail for every data-changing action.
 
 - Rate limiting is in-process, so it holds for one instance only.
 - Uniqueness is checked within a batch, not across past batches.
-- Ingestion parses synchronously; the background worker arrives with phase 7.
+- A job is queued on upload and processed by the worker; `python -m app.worker` runs it.
 - The Supabase storage adapter is tested against a mocked HTTP client, never a live bucket.
 - Validation and ingestion run in one request, so a very large file holds that request open.
 - Development commits go directly to `main`; see the deviation note in `docs/architecture.md`.

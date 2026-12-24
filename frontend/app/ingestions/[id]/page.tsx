@@ -7,10 +7,10 @@ import {
   getJob,
   getReport,
   listIssues,
+  getProgress,
   processJob,
   type Issue,
   type Job,
-  type ProcessSummary,
   type Report,
 } from "@/lib/ingestions";
 
@@ -21,7 +21,7 @@ export default function JobDetailPage() {
   const [report, setReport] = useState<Report | null>(null);
   const [issues, setIssues] = useState<Issue[]>([]);
   const [failure, setFailure] = useState<string | null>(null);
-  const [summary, setSummary] = useState<ProcessSummary | null>(null);
+  const [summary, setSummary] = useState<string | null>(null);
 
   useEffect(() => {
     if (!id) return;
@@ -44,7 +44,14 @@ export default function JobDetailPage() {
   async function runCleaning() {
     setFailure(null);
     try {
-      setSummary(await processJob(id));
+      await processJob(id);
+      // Queued, not done: follow the progress until the worker finishes.
+      for (let attempt = 0; attempt < 30; attempt += 1) {
+        const progress = await getProgress(id);
+        setSummary(`${progress.status} · ${progress.percent}%`);
+        if (progress.status !== "QUEUED" && progress.status !== "PROCESSING") break;
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
     } catch (error) {
       setFailure(error instanceof Error ? error.message : "cleaning failed");
     }
@@ -75,11 +82,7 @@ export default function JobDetailPage() {
           </button>
         </div>
         {summary ? (
-          <p className="mt-2 text-sm text-slate-600">
-            {summary.valid} valid · {summary.corrected} corrected · {summary.quarantined}{" "}
-            quarantined · {summary.rejected} rejected · {summary.dropped} dropped ·{" "}
-            {summary.transformations} changes
-          </p>
+          <p className="mt-2 text-sm text-slate-600">{summary}</p>
         ) : (
           <p className="mt-2 text-sm text-slate-600">Not cleaned yet.</p>
         )}

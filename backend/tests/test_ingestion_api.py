@@ -64,15 +64,18 @@ def upload(client, dataset_id, content=CSV, filename="upload.csv", key=None):
     )
 
 
-def test_uploading_a_csv_creates_a_completed_job(client):
+def test_uploading_a_csv_queues_a_job(client):
     sign_in(client)
     dataset_id = make_dataset(client)
     response = upload(client, dataset_id)
     assert response.status_code == 201
     body = response.json()["data"]
-    assert body["status"] == "COMPLETED"
+    # Queued, not done: the worker does the work, and a job that reads as finished
+    # before anyone has looked at it would be a lie.
+    assert body["status"] == "QUEUED"
     assert body["total_records"] == 2
     assert body["source_reference"] == "upload.csv"
+    assert body["processed_records"] == 0
 
 
 def test_upload_without_a_schema_is_refused(client):

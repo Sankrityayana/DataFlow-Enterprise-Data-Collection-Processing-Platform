@@ -1,6 +1,5 @@
 import hashlib
 import json
-from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import func, select
@@ -16,7 +15,6 @@ from app.processors.csv_reader import read_csv
 from app.processors.json_reader import columns_of, read_json
 from app.services import audit as audit_service
 from app.services import schemas as schema_service
-from app.services import validation as validation_service
 
 ALLOWED_SUFFIXES = (".csv", ".json")
 SNIFF_BYTES = 8192
@@ -88,7 +86,6 @@ def _persist(
     key = content_key(f"datasets/{dataset.id}", content, source_reference)
     storage.put(key, content)
 
-    now = datetime.now(UTC)
     job = IngestionJob(
         dataset_id=dataset.id,
         submitted_by=user.id,
@@ -97,14 +94,12 @@ def _persist(
         storage_key=key,
         content_sha256=hashlib.sha256(content).hexdigest(),
         schema_version=dataset.current_schema_version,
-        # PROCESSING until validation finishes: a crash must not leave a job that reads
-        # as clean while its records were never checked.
-        status="PROCESSING",
+        # Queued, not processed: the worker picks it up. A job that reads as complete
+        # before anyone has looked at its records would be a lie.
+        status="QUEUED",
         total_records=len(rows),
-        processed_records=len(rows),
+        processed_records=0,
         rejected_records=0,
-        started_at=now,
-        completed_at=now,
     )
     session.add(job)
     session.flush()
@@ -142,27 +137,11 @@ def _persist(
         ) from exc
     session.refresh(job)
     logger.info(
-        "ingestion accepted job=%s dataset=%s source=%s records=%d",
+        "ingestion queued job=%s dataset=%s source=%s records=%d",
         job.id,
         dataset.id,
         source_type,
         len(rows),
-    )
-    try:
-        validation_service.validate_job(session, job)
-    except Exception as exc:
-        session.rollback()
-        job.status = "FAILED"
-        job.error_message = f"validation failed: {exc}"[:1000]
-        session.commit()
-        raise
-    session.refresh(job)
-    logger.info(
-        "validation finished job=%s status=%s processed=%d rejected=%d",
-        job.id,
-        job.status,
-        job.processed_records,
-        job.rejected_records,
     )
     return job, False
 

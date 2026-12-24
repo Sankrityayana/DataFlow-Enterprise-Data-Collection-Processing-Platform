@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from app import worker
 from app.core.exceptions import ServiceError
 from app.core.storage import LocalStorage
 from app.database.session import get_session_factory
@@ -36,17 +37,22 @@ def submit(session, owner, dataset, storage, content=CSV, filename="upload.csv",
     return ingestion_service.submit_upload(session, owner, dataset, filename, content, storage, key)
 
 
-def test_a_valid_file_creates_a_job_and_its_rows(world):
+def test_a_valid_file_queues_a_job_and_stores_its_rows(world):
     session, owner, dataset, storage = world
     job, replayed = submit(session, owner, dataset, storage)
     assert replayed is False
-    assert job.status == "COMPLETED"
+    assert job.status == "QUEUED"
     assert job.total_records == 2
-    assert job.processed_records == 2
+    assert job.processed_records == 0
     rows = session.query(RawRecord).filter_by(job_id=job.id).order_by(RawRecord.row_number).all()
     assert len(rows) == 2
     assert rows[0].payload["email"] == "a@example.com"
     assert rows[0].record_reference == "1"
+
+    worker.process_all(session)
+    session.refresh(job)
+    assert job.status == "COMPLETED"
+    assert job.processed_records == 2
 
 
 def test_the_file_is_stored_and_the_digest_recorded(world):
@@ -271,17 +277,15 @@ def test_a_payload_over_the_byte_limit_is_refused(world, monkeypatch):
     assert caught.value.status == 413
 
 
-def test_ingestion_logs_the_job_and_its_outcome(world, caplog):
+def test_ingestion_and_the_worker_log_the_job(world, caplog):
     import logging
 
     session, owner, dataset, storage = world
-    with caplog.at_level(logging.INFO, logger="app.services.ingestion"):
+    with caplog.at_level(logging.INFO):
         job, _ = submit(session, owner, dataset, storage)
+        worker.process_all(session)
 
     messages = [record.getMessage() for record in caplog.records]
     # The job id is what makes a log line findable; without it the line is noise.
-    assert any("ingestion accepted" in message and str(job.id) in message for message in messages)
-    assert any(
-        "validation finished" in message and str(job.id) in message and "rejected=" in message
-        for message in messages
-    )
+    assert any("ingestion queued" in message and str(job.id) in message for message in messages)
+    assert any("worker finished" in message and str(job.id) in message for message in messages)

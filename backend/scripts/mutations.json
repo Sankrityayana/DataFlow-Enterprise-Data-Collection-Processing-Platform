@@ -132,8 +132,8 @@
   {
     "name": "processing: keep_first discards the record",
     "file": "backend/app/services/processing.py",
-    "old": "                if policy == \"KEEP_FIRST\":\n                    counts[\"dropped\"] += 1",
-    "new": "                if policy == \"KEEP_FIRST\":\n                    counts[\"dropped\"] += 1\n                    continue",
+    "old": "                    if policy == \"KEEP_FIRST\":\n                        counts[\"dropped\"] += 1\n                    counts[classification.lower()] += 1",
+    "new": "                    if policy == \"KEEP_FIRST\":\n                        counts[\"dropped\"] += 1\n                        continue\n                    counts[classification.lower()] += 1",
     "tests": [
       "tests/test_processing_service.py"
     ]
@@ -145,6 +145,52 @@
     "new": "            if False:",
     "tests": [
       "tests/test_width_guard.py"
+    ]
+  },
+  {
+    "name": "queue: claim takes any job, not just a queued one",
+    "file": "backend/app/services/queue.py",
+    "old": "        .where(IngestionJob.status == QUEUED)",
+    "new": "        .where(IngestionJob.status != 'NOPE')",
+    "tests": [
+      "tests/test_worker.py"
+    ]
+  },
+  {
+    "name": "worker: a failed job is left as it was",
+    "file": "backend/app/worker.py",
+    "old": "        queue.fail(session, job, f\"processing failed: {exc}\")",
+    "new": "        pass",
+    "tests": [
+      "tests/test_worker.py"
+    ]
+  },
+  {
+    "name": "pipeline: cleaning problems do not affect the final status",
+    "file": "backend/app/services/pipeline.py",
+    "old": "    job.status = \"COMPLETED_WITH_ERRORS\" if has_problems else \"COMPLETED\"",
+    "new": "    job.status = \"COMPLETED\"",
+    "tests": [
+      "tests/test_processing_api.py",
+      "tests/test_validation_service.py"
+    ]
+  },
+  {
+    "name": "queue: enqueue does not put the job back in the queue",
+    "file": "backend/app/services/queue.py",
+    "old": "    job.status = QUEUED\n    job.error_message = \"\"",
+    "new": "    job.error_message = \"\"",
+    "tests": [
+      "tests/test_processing_api.py"
+    ]
+  },
+  {
+    "name": "chunks: each batch takes one record too many",
+    "file": "backend/app/services/chunks.py",
+    "old": "        rows = list(session.scalars(statement.limit(batch_size).offset(offset)).all())",
+    "new": "        rows = list(session.scalars(statement.limit(batch_size + 1).offset(offset)).all())",
+    "tests": [
+      "tests/test_chunks.py"
     ]
   }
 ]

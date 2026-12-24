@@ -1,5 +1,6 @@
 import pytest
 
+from app import worker
 from app.core.storage import LocalStorage
 from app.database.session import get_session_factory
 from app.models import IngestionJob, RawRecord, User, ValidationIssue
@@ -36,6 +37,8 @@ def world(tmp_path):
 
 def run(session, owner, dataset, storage, content):
     job, _ = ingestion_service.submit_upload(session, owner, dataset, "f.csv", content, storage)
+    worker.process_all(session)
+    session.refresh(job)
     return job
 
 
@@ -176,16 +179,16 @@ def test_revalidating_a_job_replaces_its_issues(world):
     assert session.query(ValidationIssue).filter_by(job_id=job.id).count() == first
 
 
-def test_a_job_is_not_completed_before_validation_runs(world, monkeypatch):
+def test_a_job_is_claimed_before_validation_runs(world, monkeypatch):
     from app.services import validation as validation_module
 
     session, owner, dataset, storage = world
     seen = {}
     original = validation_module.validate_job
 
-    def spy(session_, job_):
+    def spy(session_, job_, *args):
         seen["status"] = job_.status
-        return original(session_, job_)
+        return original(session_, job_, *args)
 
     monkeypatch.setattr(validation_module, "validate_job", spy)
     job = run(session, owner, dataset, storage, GOOD)
@@ -193,19 +196,19 @@ def test_a_job_is_not_completed_before_validation_runs(world, monkeypatch):
     assert job.status == "COMPLETED"
 
 
-def test_a_validation_failure_marks_the_job_failed(world, monkeypatch):
+def test_a_processing_failure_marks_the_job_failed(world, monkeypatch):
     from app.core.exceptions import ServiceError
     from app.services import validation as validation_module
 
     session, owner, dataset, storage = world
 
-    def explode(session_, job_):
+    def explode(session_, job_, *args):
         raise ServiceError("SCHEMA_NOT_FOUND", "no schema with that version", 404)
 
     monkeypatch.setattr(validation_module, "validate_job", explode)
-    with pytest.raises(ServiceError):
-        run(session, owner, dataset, storage, GOOD)
+    job, _ = ingestion_service.submit_upload(session, owner, dataset, "f.csv", GOOD, storage)
+    worker.process_all(session)
+    session.refresh(job)
 
-    job = session.query(IngestionJob).order_by(IngestionJob.created_at.desc()).first()
     assert job.status == "FAILED"
-    assert "validation failed" in job.error_message
+    assert "processing failed" in job.error_message

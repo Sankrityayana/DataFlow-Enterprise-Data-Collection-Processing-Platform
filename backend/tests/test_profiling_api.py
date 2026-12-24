@@ -2,6 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
+from app.worker import process_all
 
 PASSWORD = "a-long-enough-password"
 DEFINITION = {
@@ -23,6 +24,16 @@ CSV = (
 @pytest.fixture
 def client():
     return TestClient(create_app(), raise_server_exceptions=False)
+
+
+def run_worker():
+    from app.database.session import get_session_factory
+
+    session = get_session_factory()()
+    try:
+        process_all(session)
+    finally:
+        session.close()
 
 
 def csrf(client):
@@ -62,6 +73,7 @@ def make_dataset(client, with_data=True, name="sales"):
             files={"file": ("f.csv", CSV, "text/csv")},
             headers={"X-CSRF-Token": csrf(client)},
         )
+        run_worker()
     return dataset_id
 
 
@@ -156,6 +168,7 @@ def test_records_can_be_narrowed_to_one_job(client):
         files={"file": ("g.csv", b"record_id,email,amount\n9,z@example.com,1.00\n", "text/csv")},
         headers={"X-CSRF-Token": csrf(client)},
     )
+    run_worker()
     everything = client.get(f"/api/v1/datasets/{dataset_id}/records").json()["data"]
     assert everything["total"] == 5
 

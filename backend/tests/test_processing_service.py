@@ -1,5 +1,6 @@
 import pytest
 
+from app import worker
 from app.core.storage import LocalStorage
 from app.database.session import get_session_factory
 from app.models import (
@@ -40,6 +41,8 @@ def world(tmp_path):
 
 def upload(session, owner, dataset, storage, content=CSV):
     job, _ = ingestion_service.submit_upload(session, owner, dataset, "f.csv", content, storage)
+    worker.process_all(session)
+    session.refresh(job)
     return job
 
 

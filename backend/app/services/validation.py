@@ -8,63 +8,66 @@ from app.models import IngestionJob, RawRecord, ValidationIssue
 from app.processors import cross_rules, validators
 from app.services import processing as processing_service
 from app.services import schemas as schema_service
+from app.services.chunks import chunked_records
 
 
-def validate_job(session: Session, job: IngestionJob) -> dict:
+def validate_job(session: Session, job: IngestionJob, batch_size: int | None = None) -> dict:
     schema = schema_service.get_version(
         session, job.dataset_id and _dataset_of(session, job), job.schema_version
     )
     fields = schema.definition.get("fields", [])
     rules = schema.definition.get("rules", [])
 
-    records = session.scalars(
-        select(RawRecord).where(RawRecord.job_id == job.id).order_by(RawRecord.row_number)
-    ).all()
-
     # Replacing, not appending: a retry in the worker must not double every issue.
     session.execute(delete(ValidationIssue).where(ValidationIssue.job_id == job.id))
 
     unique_fields = [field["name"] for field in fields if field.get("unique")]
     seen: dict[str, set] = defaultdict(set)
+    processed = 0
+    rejected = 0
 
-    for record in records:
-        issues = validators.validate_record(record.payload, fields)
-        issues.extend(cross_rules.check(record.payload, rules))
+    for records in chunked_records(session, job, batch_size):
+        for record in records:
+            issues = validators.validate_record(record.payload, fields)
+            issues.extend(cross_rules.check(record.payload, rules))
 
-        for name in unique_fields:
-            value = record.payload.get(name)
-            if validators._blank(value):
-                continue
-            marker = str(value).strip()
-            if marker in seen[name]:
-                issues.append(
-                    validators.Issue(
-                        name,
-                        "DUPLICATE_VALUE",
-                        validators.SEVERITY_ERROR,
-                        f"{name} repeats a value already seen in this batch",
-                        value,
+            for name in unique_fields:
+                value = record.payload.get(name)
+                if validators._blank(value):
+                    continue
+                marker = str(value).strip()
+                if marker in seen[name]:
+                    issues.append(
+                        validators.Issue(
+                            name,
+                            "DUPLICATE_VALUE",
+                            validators.SEVERITY_ERROR,
+                            f"{name} repeats a value already seen in this batch",
+                            value,
+                        )
+                    )
+                seen[name].add(marker)
+
+            record.validation_status = validators.status_for(issues)
+            if record.validation_status == "INVALID":
+                rejected += 1
+            for issue in issues:
+                session.add(
+                    ValidationIssue(
+                        raw_record_id=record.id,
+                        job_id=job.id,
+                        field_name=issue.field_name,
+                        error_code=issue.error_code,
+                        severity=issue.severity,
+                        message=issue.message,
+                        original_value=issue.original_value,
                     )
                 )
-            seen[name].add(marker)
+        processed += len(records)
+        job.processed_records = processed
+        job.rejected_records = rejected
+        session.commit()
 
-        record.validation_status = validators.status_for(issues)
-        for issue in issues:
-            session.add(
-                ValidationIssue(
-                    raw_record_id=record.id,
-                    job_id=job.id,
-                    field_name=issue.field_name,
-                    error_code=issue.error_code,
-                    severity=issue.severity,
-                    message=issue.message,
-                    original_value=issue.original_value,
-                )
-            )
-
-    rejected = sum(1 for record in records if record.validation_status == "INVALID")
-    job.processed_records = len(records)
-    job.rejected_records = rejected
     job.status = "COMPLETED_WITH_ERRORS" if rejected else "COMPLETED"
     session.commit()
 

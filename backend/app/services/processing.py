@@ -8,13 +8,13 @@ from app.models import (
     Dataset,
     IngestionJob,
     ProcessedRecord,
-    RawRecord,
     TransformationLog,
 )
 from app.processors import cross_rules, validators
 from app.processors.cleaning import apply_operation, duplicate_key
 from app.processors.validators import SEVERITY_ERROR
 from app.services import schemas as schema_service
+from app.services.chunks import chunked_records
 
 PROCESSABLE_STATUSES = ("COMPLETED", "COMPLETED_WITH_ERRORS")
 DEFAULT_POLICY = "QUARANTINE_NEW"
@@ -34,7 +34,9 @@ def _active_rules(session: Session, dataset: Dataset):
     )
 
 
-def _clean(session: Session, job: IngestionJob, dataset: Dataset) -> dict:
+def _clean(
+    session: Session, job: IngestionJob, dataset: Dataset, batch_size: int | None = None
+) -> dict:
     schema = schema_service.get_version(session, dataset, job.schema_version)
     fields = schema.definition.get("fields", [])
     rules = schema.definition.get("rules", [])
@@ -48,109 +50,105 @@ def _clean(session: Session, job: IngestionJob, dataset: Dataset) -> dict:
     session.execute(delete(TransformationLog).where(TransformationLog.job_id == job.id))
     session.execute(delete(ProcessedRecord).where(ProcessedRecord.job_id == job.id))
 
-    records = session.scalars(
-        select(RawRecord).where(RawRecord.job_id == job.id).order_by(RawRecord.row_number)
-    ).all()
-
     counts: dict[str, int] = defaultdict(int)
     seen: set[str] = set()
     transformations = 0
+    total = 0
 
-    for record in records:
-        payload = dict(record.payload)
-        changes = []
+    for records in chunked_records(session, job, batch_size):
+        total += len(records)
+        for record in records:
+            payload = dict(record.payload)
+            changes = []
 
-        for rule in value_rules:
-            name = rule.field_name
-            if name not in payload:
-                # A rule for a field this record does not carry has nothing to do.
-                continue
-            original = payload[name]
-            cleaned, changed = apply_operation(
-                rule.operation, rule.configuration, original, field_types.get(name, "string")
+            for rule in value_rules:
+                name = rule.field_name
+                if name not in payload:
+                    # A rule for a field this record does not carry has nothing to do.
+                    continue
+                original = payload[name]
+                cleaned, changed = apply_operation(
+                    rule.operation, rule.configuration, original, field_types.get(name, "string")
+                )
+                if changed:
+                    payload[name] = cleaned
+                    changes.append((rule, name, original, cleaned))
+
+            if dedupe_rule is not None:
+                key = duplicate_key(payload, dedupe_rule.configuration["keys"])
+                if key in seen:
+                    policy = dedupe_rule.configuration.get("policy", DEFAULT_POLICY)
+                    classification = "QUARANTINED" if policy == "QUARANTINE_NEW" else "REJECTED"
+                    # The reason names the outcome: KEEP_FIRST and REJECT_NEW both classify
+                    # as REJECTED, and without this they would be indistinguishable.
+                    outcome = {
+                        "KEEP_FIRST": "the first record was kept",
+                        "REJECT_NEW": "rejected by policy",
+                        "QUARANTINE_NEW": "quarantined for review",
+                    }[policy]
+                    reason = (
+                        "duplicates an earlier record on: "
+                        + ", ".join(dedupe_rule.configuration["keys"])
+                        + " — "
+                        + outcome
+                    )[:MAX_REASON_CHARS]
+                    # Every duplicate gets a row, whatever the policy: the spec says do not
+                    # silently discard, and a row that vanishes cannot be told from one
+                    # that was never processed.
+                    session.add(
+                        ProcessedRecord(
+                            raw_record_id=record.id,
+                            dataset_id=dataset.id,
+                            job_id=job.id,
+                            processed_payload=payload,
+                            classification=classification,
+                            reason=reason,
+                        )
+                    )
+                    if policy == "KEEP_FIRST":
+                        counts["dropped"] += 1
+                    counts[classification.lower()] += 1
+                    continue
+                seen.add(key)
+
+            issues = validators.validate_record(payload, fields) + cross_rules.check(payload, rules)
+            if any(issue.severity == SEVERITY_ERROR for issue in issues):
+                # Cleaned and still wrong: a person has to look, so it is not silently kept.
+                classification = "QUARANTINED"
+            elif changes:
+                classification = "CORRECTED"
+            else:
+                classification = "VALID"
+
+            session.add(
+                ProcessedRecord(
+                    raw_record_id=record.id,
+                    dataset_id=dataset.id,
+                    job_id=job.id,
+                    processed_payload=payload,
+                    classification=classification,
+                )
             )
-            if changed:
-                payload[name] = cleaned
-                changes.append((rule, name, original, cleaned))
+            counts[classification.lower()] += 1
 
-        if dedupe_rule is not None:
-            key = duplicate_key(payload, dedupe_rule.configuration["keys"])
-            if key in seen:
-                policy = dedupe_rule.configuration.get("policy", DEFAULT_POLICY)
-                classification = "QUARANTINED" if policy == "QUARANTINE_NEW" else "REJECTED"
-                # The reason lives on the processed row, not in validation_issues: those
-                # are the validator's own findings, and writing there would stack a new
-                # copy on every re-run.
-                # The reason names the outcome, not just the match: KEEP_FIRST and
-                # REJECT_NEW both classify as REJECTED, and without this they would be
-                # indistinguishable in the stored data.
-                outcome = {
-                    "KEEP_FIRST": "the first record was kept",
-                    "REJECT_NEW": "rejected by policy",
-                    "QUARANTINE_NEW": "quarantined for review",
-                }[policy]
-                reason = (
-                    "duplicates an earlier record on: "
-                    + ", ".join(dedupe_rule.configuration["keys"])
-                    + " — "
-                    + outcome
-                )[:MAX_REASON_CHARS]
-                # Every duplicate gets a row, whatever the policy: the spec says do not
-                # silently discard, and a row that vanishes cannot be told from one that
-                # was never processed.
+            for rule, name, original, cleaned in changes:
                 session.add(
-                    ProcessedRecord(
+                    TransformationLog(
                         raw_record_id=record.id,
-                        dataset_id=dataset.id,
                         job_id=job.id,
-                        processed_payload=payload,
-                        classification=classification,
-                        reason=reason,
+                        field_name=name,
+                        original_value=original,
+                        corrected_value=cleaned,
+                        rule_id=rule.id,
                     )
                 )
-                if policy == "KEEP_FIRST":
-                    counts["dropped"] += 1
-                counts[classification.lower()] += 1
-                continue
-            seen.add(key)
+                transformations += 1
 
-        issues = validators.validate_record(payload, fields) + cross_rules.check(payload, rules)
-        if any(issue.severity == SEVERITY_ERROR for issue in issues):
-            # Cleaned and still wrong: a person has to look, so it is not silently accepted.
-            classification = "QUARANTINED"
-        elif changes:
-            classification = "CORRECTED"
-        else:
-            classification = "VALID"
+        session.commit()
 
-        session.add(
-            ProcessedRecord(
-                raw_record_id=record.id,
-                dataset_id=dataset.id,
-                job_id=job.id,
-                processed_payload=payload,
-                classification=classification,
-            )
-        )
-        counts[classification.lower()] += 1
-
-        for rule, name, original, cleaned in changes:
-            session.add(
-                TransformationLog(
-                    raw_record_id=record.id,
-                    job_id=job.id,
-                    field_name=name,
-                    original_value=original,
-                    corrected_value=cleaned,
-                    rule_id=rule.id,
-                )
-            )
-            transformations += 1
-
-    session.commit()
     return {
         "job_id": str(job.id),
-        "total_records": len(records),
+        "total_records": total,
         "valid": counts["valid"],
         "corrected": counts["corrected"],
         "quarantined": counts["quarantined"],
@@ -160,7 +158,7 @@ def _clean(session: Session, job: IngestionJob, dataset: Dataset) -> dict:
     }
 
 
-def process_job(session: Session, job: IngestionJob) -> dict:
+def process_job(session: Session, job: IngestionJob, batch_size: int | None = None) -> dict:
     if job.status not in PROCESSABLE_STATUSES:
         raise ServiceError("JOB_NOT_READY", "this job has not finished validation", 409)
     dataset = session.get(Dataset, job.dataset_id)
@@ -170,7 +168,7 @@ def process_job(session: Session, job: IngestionJob) -> dict:
         # Archived is frozen everywhere else — no new schema, no new rule, no new upload —
         # and processing rewrites the derived rows, so it is refused here too.
         raise ServiceError("DATASET_ARCHIVED", "this dataset is archived", 409)
-    return _clean(session, job, dataset)
+    return _clean(session, job, dataset, batch_size)
 
 
 def summary(session: Session, job: IngestionJob) -> dict:

@@ -2,6 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
+from app.worker import process_all
 
 PASSWORD = "a-long-enough-password"
 DEFINITION = {
@@ -16,6 +17,16 @@ BAD = b"record_id,email\n1,a@example.com\nx,nope\n"
 @pytest.fixture
 def client():
     return TestClient(create_app(), raise_server_exceptions=False)
+
+
+def run_worker():
+    from app.database.session import get_session_factory
+
+    session = get_session_factory()()
+    try:
+        process_all(session)
+    finally:
+        session.close()
 
 
 def csrf(client):
@@ -49,11 +60,13 @@ def setup_job(client, content=BAD):
         json={"definition": DEFINITION},
         headers={"X-CSRF-Token": csrf(client)},
     )
-    return client.post(
+    job_id = client.post(
         f"/api/v1/datasets/{dataset_id}/ingestions/upload",
         files={"file": ("f.csv", content, "text/csv")},
         headers={"X-CSRF-Token": csrf(client)},
     ).json()["data"]["id"]
+    run_worker()
+    return job_id
 
 
 def test_uploading_a_bad_file_reports_the_job_as_completed_with_errors(client):

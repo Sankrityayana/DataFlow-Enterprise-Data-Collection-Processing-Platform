@@ -2,6 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
+from app.worker import process_all
 
 PASSWORD = "a-long-enough-password"
 DEFINITION = {
@@ -21,6 +22,16 @@ def client():
 
 def csrf(client):
     return client.cookies.get("csrf_token")
+
+
+def run_worker():
+    from app.database.session import get_session_factory
+
+    session = get_session_factory()()
+    try:
+        process_all(session)
+    finally:
+        session.close()
 
 
 def sign_in(client, email="root@example.com", role="ADMIN"):
@@ -69,27 +80,40 @@ def setup_job(client, with_rule=True):
     return dataset_id, job_id
 
 
-def test_processing_returns_the_classification_counts(client):
-    sign_in(client)
-    _, job_id = setup_job(client)
+def process(client, job_id):
+    """Queues the job and lets the worker run it, which is what the API does not do."""
     response = client.post(
         f"/api/v1/ingestions/{job_id}/process", headers={"X-CSRF-Token": csrf(client)}
     )
-    assert response.status_code == 200
-    body = response.json()["data"]
-    assert body["corrected"] == 1
-    assert body["valid"] == 1
-    assert body["transformations"] == 1
+    run_worker()
+    return response
 
 
-def test_processing_without_a_rule_still_classifies_every_row(client):
+def test_queuing_a_job_returns_accepted_not_done(client):
     sign_in(client)
-    _, job_id = setup_job(client, with_rule=False)
-    body = client.post(
-        f"/api/v1/ingestions/{job_id}/process", headers={"X-CSRF-Token": csrf(client)}
-    ).json()["data"]
-    assert body["valid"] == 2
-    assert body["corrected"] == 0
+    _, job_id = setup_job(client)
+    response = process(client, job_id)
+    assert response.status_code == 202
+    assert response.json()["data"]["status"] == "QUEUED"
+
+
+def test_the_worker_classifies_the_records(client):
+    sign_in(client)
+    _, job_id = setup_job(client)
+    process(client, job_id)
+
+    report = client.get(f"/api/v1/ingestions/{job_id}/report").json()["data"]
+    assert report["processing"]["by_classification"] == {"CORRECTED": 1, "VALID": 1}
+    assert report["processing"]["transformations"] == 1
+
+
+def test_a_job_without_rules_is_all_valid(client):
+    sign_in(client)
+    dataset_id, job_id = setup_job(client, with_rule=False)
+    process(client, job_id)
+    body = client.get(f"/api/v1/datasets/{dataset_id}/processed-records").json()["data"]
+    assert body["total"] == 2
+    assert all(row["classification"] == "VALID" for row in body["items"])
 
 
 def test_processing_needs_the_csrf_header(client):
@@ -124,31 +148,49 @@ def test_an_unknown_job_is_a_404(client):
     )
 
 
-def test_the_report_shows_the_processing_summary(client):
+def test_requeueing_a_finished_job_replaces_its_results(client):
     sign_in(client)
-    _, job_id = setup_job(client)
-    client.post(f"/api/v1/ingestions/{job_id}/process", headers={"X-CSRF-Token": csrf(client)})
-    report = client.get(f"/api/v1/ingestions/{job_id}/report").json()["data"]
-    assert report["processing"]["processed"] == 2
-    assert report["processing"]["transformations"] == 1
+    dataset_id, job_id = setup_job(client)
+    process(client, job_id)
+    first = client.get(f"/api/v1/datasets/{dataset_id}/processed-records").json()["data"]
+
+    # The job must go back to QUEUED, or the worker would find nothing to do.
+    requeued = client.post(
+        f"/api/v1/ingestions/{job_id}/process", headers={"X-CSRF-Token": csrf(client)}
+    )
+    assert requeued.json()["data"]["status"] == "QUEUED"
+    run_worker()
+
+    second = client.get(f"/api/v1/datasets/{dataset_id}/processed-records").json()["data"]
+    assert first["total"] == second["total"] == 2
 
 
-def test_processing_twice_is_stable(client):
+def test_progress_reports_the_job_state(client):
     sign_in(client)
     _, job_id = setup_job(client)
-    first = client.post(
-        f"/api/v1/ingestions/{job_id}/process", headers={"X-CSRF-Token": csrf(client)}
-    ).json()["data"]
-    second = client.post(
-        f"/api/v1/ingestions/{job_id}/process", headers={"X-CSRF-Token": csrf(client)}
-    ).json()["data"]
-    assert first == second
+    before = client.get(f"/api/v1/ingestions/{job_id}/progress").json()["data"]
+    assert before["status"] == "QUEUED"
+    assert before["percent"] == 0.0
+
+    process(client, job_id)
+    after = client.get(f"/api/v1/ingestions/{job_id}/progress").json()["data"]
+    assert after["status"] == "COMPLETED"
+    assert after["processed_records"] == 2
+    assert after["percent"] == 100.0
+
+
+def test_a_stranger_cannot_read_progress(client):
+    sign_in(client)
+    _, job_id = setup_job(client)
+    client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf(client)})
+    sign_in(client, "other@example.com", role="OPERATOR")
+    assert client.get(f"/api/v1/ingestions/{job_id}/progress").status_code == 404
 
 
 def test_processed_records_can_be_read_and_filtered(client):
     sign_in(client)
     dataset_id, job_id = setup_job(client)
-    client.post(f"/api/v1/ingestions/{job_id}/process", headers={"X-CSRF-Token": csrf(client)})
+    process(client, job_id)
 
     everything = client.get(f"/api/v1/datasets/{dataset_id}/processed-records").json()["data"]
     assert everything["total"] == 2
@@ -163,7 +205,7 @@ def test_processed_records_can_be_read_and_filtered(client):
 def test_the_transformation_log_shows_what_changed(client):
     sign_in(client)
     _, job_id = setup_job(client)
-    client.post(f"/api/v1/ingestions/{job_id}/process", headers={"X-CSRF-Token": csrf(client)})
+    process(client, job_id)
 
     body = client.get(f"/api/v1/ingestions/{job_id}/transformations").json()["data"]
     assert body["total"] == 1
@@ -177,7 +219,7 @@ def test_the_transformation_log_shows_what_changed(client):
 def test_a_stranger_cannot_read_processed_records(client):
     sign_in(client)
     dataset_id, job_id = setup_job(client)
-    client.post(f"/api/v1/ingestions/{job_id}/process", headers={"X-CSRF-Token": csrf(client)})
+    process(client, job_id)
     client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf(client)})
     sign_in(client, "other@example.com", role="OPERATOR")
     assert client.get(f"/api/v1/datasets/{dataset_id}/processed-records").status_code == 404
@@ -204,18 +246,50 @@ def test_an_archived_dataset_refuses_processing(client):
     assert response.json()["error"]["code"] == "DATASET_ARCHIVED"
 
 
+def test_a_rejected_duplicate_carries_its_reason(client):
+    sign_in(client)
+    dataset_id, _ = setup_job(client)
+    client.post(
+        f"/api/v1/datasets/{dataset_id}/cleaning-rules",
+        json={
+            "rule_name": "dedupe email",
+            "field_name": "email",
+            "operation": "dedupe",
+            "configuration": {"keys": ["email"], "policy": "REJECT_NEW"},
+        },
+        headers={"X-CSRF-Token": csrf(client)},
+    )
+    job_id = client.post(
+        f"/api/v1/datasets/{dataset_id}/ingestions/upload",
+        files={
+            "file": (
+                "d.csv",
+                b"record_id,email,status\n1,a@example.com,x\n2,a@example.com,y\n",
+                "text/csv",
+            )
+        },
+        headers={"X-CSRF-Token": csrf(client)},
+    ).json()["data"]["id"]
+    process(client, job_id)
+
+    rejected = client.get(
+        f"/api/v1/datasets/{dataset_id}/processed-records", params={"classification": "REJECTED"}
+    ).json()["data"]
+    assert rejected["total"] == 1
+    assert "email" in rejected["items"][0]["reason"]
+
+
 def test_processed_records_can_be_narrowed_to_one_job(client):
     sign_in(client)
     dataset_id, job_id = setup_job(client)
-    client.post(f"/api/v1/ingestions/{job_id}/process", headers={"X-CSRF-Token": csrf(client)})
+    process(client, job_id)
 
-    # A second batch, processed too: with one job a filter test proves nothing.
     second_job = client.post(
         f"/api/v1/datasets/{dataset_id}/ingestions/upload",
         files={"file": ("g.csv", b"record_id,email,status\n9,z@example.com,comp\n", "text/csv")},
         headers={"X-CSRF-Token": csrf(client)},
     ).json()["data"]["id"]
-    client.post(f"/api/v1/ingestions/{second_job}/process", headers={"X-CSRF-Token": csrf(client)})
+    process(client, second_job)
 
     everything = client.get(f"/api/v1/datasets/{dataset_id}/processed-records").json()["data"]
     assert everything["total"] == 3
@@ -227,37 +301,21 @@ def test_processed_records_can_be_narrowed_to_one_job(client):
     assert all(row["job_id"] == job_id for row in narrowed["items"])
 
 
-def test_a_rejected_duplicate_carries_its_reason(client):
+def test_a_job_already_being_processed_cannot_be_queued_again(client):
     sign_in(client)
-    dataset_id, job_id = setup_job(client)
-    client.post(
-        f"/api/v1/datasets/{dataset_id}/cleaning-rules",
-        json={
-            "rule_name": "dedupe email",
-            "field_name": "email",
-            "operation": "dedupe",
-            "configuration": {"keys": ["email"], "policy": "REJECT_NEW"},
-        },
-        headers={"X-CSRF-Token": csrf(client)},
-    )
-    client.post(
-        f"/api/v1/datasets/{dataset_id}/ingestions/upload",
-        files={
-            "file": (
-                "d.csv",
-                b"record_id,email,status\n1,a@example.com,x\n2,a@example.com,y\n",
-                "text/csv",
-            )
-        },
-        headers={"X-CSRF-Token": csrf(client)},
-    )
-    second_job = client.get("/api/v1/ingestions", params={"dataset_id": dataset_id}).json()["data"][
-        "items"
-    ][0]["id"]
-    client.post(f"/api/v1/ingestions/{second_job}/process", headers={"X-CSRF-Token": csrf(client)})
+    _, job_id = setup_job(client)
 
-    rejected = client.get(
-        f"/api/v1/datasets/{dataset_id}/processed-records", params={"classification": "REJECTED"}
-    ).json()["data"]
-    assert rejected["total"] == 1
-    assert "email" in rejected["items"][0]["reason"]
+    from app.database.session import get_session_factory
+    from app.models import IngestionJob
+
+    session = get_session_factory()()
+    job = session.get(IngestionJob, __import__("uuid").UUID(job_id))
+    job.status = "PROCESSING"
+    session.commit()
+    session.close()
+
+    response = client.post(
+        f"/api/v1/ingestions/{job_id}/process", headers={"X-CSRF-Token": csrf(client)}
+    )
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "JOB_RUNNING"

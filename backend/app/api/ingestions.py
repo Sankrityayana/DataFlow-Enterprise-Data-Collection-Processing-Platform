@@ -12,16 +12,17 @@ from app.core.settings import get_settings
 from app.core.storage import get_storage
 from app.database.session import get_session
 from app.models import (
+    Dataset,
     IngestionJob,
     TransformationLog,
     User,
     ValidationIssue,
 )
 from app.schemas.ingestion import JobResponse, RecordsRequest
-from app.schemas.processing import ProcessResponse, TransformationResponse
+from app.schemas.processing import TransformationResponse
 from app.schemas.validation import IssueResponse
 from app.services import ingestion as ingestion_service
-from app.services import processing as processing_service
+from app.services import queue
 from app.services import validation as validation_service
 from app.services.access import dataset_access, visible_dataset_ids
 
@@ -179,15 +180,42 @@ def job_report(
     return success(validation_service.report(session, job))
 
 
-@router.post("/ingestions/{job_id}/process")
+@router.post("/ingestions/{job_id}/process", status_code=202)
 def process_ingestion(
     job_id: UUID,
     user: User = Depends(current_user),
     session: Session = Depends(get_session),
 ) -> dict:
     job = _accessible_job(session, user, job_id, "MANAGE")
-    summary = processing_service.process_job(session, job)
-    return success(ProcessResponse(**summary).model_dump(mode="json"), "processing finished")
+    dataset = session.get(Dataset, job.dataset_id)
+    if dataset is not None and dataset.status == "ARCHIVED":
+        raise ServiceError("DATASET_ARCHIVED", "this dataset is archived", 409)
+    if job.status == "PROCESSING":
+        raise ServiceError("JOB_RUNNING", "this job is already being processed", 409)
+    queued = queue.enqueue(session, job)
+    return success(_present(queued), "job queued")
+
+
+@router.get("/ingestions/{job_id}/progress")
+def job_progress(
+    job_id: UUID,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    job = _accessible_job(session, user, job_id)
+    total = job.total_records or 0
+    processed = job.processed_records or 0
+    return success(
+        {
+            "job_id": str(job.id),
+            "status": job.status,
+            "total_records": total,
+            "processed_records": processed,
+            "percent": round(processed / total * 100, 2) if total else 0.0,
+            "started_at": job.started_at.isoformat() if job.started_at else None,
+            "completed_at": job.completed_at.isoformat() if job.completed_at else None,
+        }
+    )
 
 
 @router.get("/ingestions/{job_id}/transformations")

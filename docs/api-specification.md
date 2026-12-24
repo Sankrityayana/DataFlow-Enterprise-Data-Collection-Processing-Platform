@@ -183,6 +183,11 @@ Writes are cookie-authenticated and require an `X-CSRF-Token` header matching th
 - **POST** — Process Ingestion
   - query `job_id`
 
+## `/api/v1/ingestions/{job_id}/progress`
+
+- **GET** — Job Progress
+  - query `job_id`
+
 ## `/api/v1/ingestions/{job_id}/report`
 
 - **GET** — Job Report

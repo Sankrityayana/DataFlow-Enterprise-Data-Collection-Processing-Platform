@@ -94,11 +94,27 @@ export type ProcessSummary = {
   transformations: number;
 };
 
-export async function processJob(id: string): Promise<ProcessSummary> {
+export type JobProgress = {
+  job_id: string;
+  status: string;
+  total_records: number;
+  processed_records: number;
+  percent: number;
+};
+
+export async function processJob(id: string): Promise<Job> {
+  // The API only queues the job now; the worker does the work.
   const response = await fetch(`/api/v1/ingestions/${id}/process`, {
     method: "POST",
     credentials: "include",
     headers: { "X-CSRF-Token": csrfToken() },
   });
-  return read<ProcessSummary>(response);
+  return read<Job>(response);
+}
+
+export async function getProgress(id: string): Promise<JobProgress> {
+  const response = await fetch(`/api/v1/ingestions/${id}/progress`, {
+    credentials: "include",
+  });
+  return read<JobProgress>(response);
 }
