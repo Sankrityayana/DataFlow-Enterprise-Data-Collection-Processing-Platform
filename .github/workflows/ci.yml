@@ -25,8 +25,6 @@ jobs:
   backend-postgres:
     # The suite normally runs on SQLite, which ignores foreign keys and VARCHAR(n).
     # This job runs the same tests on Postgres so those differences stop being invisible.
-    # Non-blocking until it has been green once; see the run log for what it reports.
-    continue-on-error: true
     runs-on: ubuntu-latest
     services:
       postgres:
