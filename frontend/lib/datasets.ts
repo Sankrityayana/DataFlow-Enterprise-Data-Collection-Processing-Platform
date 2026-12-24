@@ -66,3 +66,52 @@ export function createSchema(id: string, definition: Record<string, unknown>): P
     body: JSON.stringify({ definition }),
   });
 }
+
+export type FieldProfile = {
+  name: string;
+  declared_type: string;
+  total: number;
+  present: number;
+  missing: number;
+  missing_rate: number;
+  distinct: number;
+  top_values: { value: string; count: number }[];
+  observed_types: Record<string, number>;
+  minimum?: number;
+  maximum?: number;
+  mean?: number;
+};
+
+export type Profile = {
+  dataset_id: string;
+  job_id: string;
+  schema_version: number;
+  total_records: number;
+  complete_records: number;
+  records_with_missing: number;
+  duplicate_records: number;
+  invalid_records: number;
+  fields: FieldProfile[];
+};
+
+export type DatasetRecord = {
+  id: string;
+  row_number: number;
+  record_reference: string;
+  validation_status: string | null;
+  payload: Record<string, unknown>;
+};
+
+export function getProfile(id: string): Promise<Profile> {
+  return request<Profile>(`/datasets/${id}/profile`);
+}
+
+export function listRecords(
+  id: string,
+  jobId?: string,
+): Promise<{ items: DatasetRecord[]; total: number }> {
+  // Scoped to one job when given, because the profile describes a single batch and a list
+  // spanning every batch would quietly disagree with the numbers above it.
+  const query = jobId ? `?limit=50&job_id=${jobId}` : "?limit=50";
+  return request<{ items: DatasetRecord[]; total: number }>(`/datasets/${id}/records${query}`);
+}

@@ -81,6 +81,10 @@ export default function DatasetDetailPage() {
         </p>
       </header>
 
+      <a href={`/datasets/${id}/profile`} className="text-sm underline">
+        View data profile
+      </a>
+
       <section className="rounded-lg border border-slate-200 bg-white p-4">
         <h2 className="text-sm font-medium uppercase tracking-wide text-slate-500">
           Schema versions

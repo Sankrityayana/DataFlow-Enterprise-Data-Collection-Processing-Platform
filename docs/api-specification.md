@@ -95,6 +95,26 @@ Writes are cookie-authenticated and require an `X-CSRF-Token` header matching th
   - query `dataset_id`
   - query `user_id`
 
+## `/api/v1/datasets/{dataset_id}/profile`
+
+- **GET** — Dataset Profile
+  - query `dataset_id`
+
+## `/api/v1/datasets/{dataset_id}/records`
+
+- **GET** — List Records
+  - query `dataset_id`
+  - query `status`
+  - query `job_id`
+  - query `limit`
+  - query `offset`
+
+## `/api/v1/datasets/{dataset_id}/records/{record_id}`
+
+- **GET** — Get Record
+  - query `dataset_id`
+  - query `record_id`
+
 ## `/api/v1/datasets/{dataset_id}/schemas`
 
 - **GET** — List Schemas

@@ -269,3 +269,19 @@ def test_a_payload_over_the_byte_limit_is_refused(world, monkeypatch):
         ingestion_service.submit_records(session, owner, dataset, fat, "app", storage)
     assert caught.value.code == "REQUEST_TOO_LARGE"
     assert caught.value.status == 413
+
+
+def test_ingestion_logs_the_job_and_its_outcome(world, caplog):
+    import logging
+
+    session, owner, dataset, storage = world
+    with caplog.at_level(logging.INFO, logger="app.services.ingestion"):
+        job, _ = submit(session, owner, dataset, storage)
+
+    messages = [record.getMessage() for record in caplog.records]
+    # The job id is what makes a log line findable; without it the line is noise.
+    assert any("ingestion accepted" in message and str(job.id) in message for message in messages)
+    assert any(
+        "validation finished" in message and str(job.id) in message and "rejected=" in message
+        for message in messages
+    )

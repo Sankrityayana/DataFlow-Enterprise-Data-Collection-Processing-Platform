@@ -3,10 +3,12 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.router import api_router
 from app.core.errors import register_handlers
+from app.core.logging import configure
 from app.core.settings import get_settings
 
 
 def create_app() -> FastAPI:
+    configure(get_settings().log_level)
     settings = get_settings()
     app = FastAPI(
         title="DataFlow",

@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import ServiceError
+from app.core.logging import get_logger
 from app.core.settings import get_settings
 from app.core.storage import Storage, content_key
 from app.models import Dataset, IdempotencyKey, IngestionJob, RawRecord, User
@@ -23,6 +24,8 @@ MAX_RECORDS_PER_REQUEST = 1000
 # Match the column widths: SQLite ignores them, Postgres raises, so check in code.
 MAX_FILENAME_CHARS = 300
 MAX_IDEMPOTENCY_KEY_CHARS = 200
+
+logger = get_logger(__name__)
 
 
 def _suffix(filename: str) -> str:
@@ -136,6 +139,13 @@ def _persist(
             "IDEMPOTENCY_CONFLICT", "that idempotency key is already in use", 409
         ) from exc
     session.refresh(job)
+    logger.info(
+        "ingestion accepted job=%s dataset=%s source=%s records=%d",
+        job.id,
+        dataset.id,
+        source_type,
+        len(rows),
+    )
     try:
         validation_service.validate_job(session, job)
     except Exception as exc:
@@ -145,6 +155,13 @@ def _persist(
         session.commit()
         raise
     session.refresh(job)
+    logger.info(
+        "validation finished job=%s status=%s processed=%d rejected=%d",
+        job.id,
+        job.status,
+        job.processed_records,
+        job.rejected_records,
+    )
     return job, False
 
 

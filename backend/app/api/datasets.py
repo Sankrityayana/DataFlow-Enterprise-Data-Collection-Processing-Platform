@@ -2,12 +2,14 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import csrf_protect, current_user, require_roles
 from app.core.envelope import success
+from app.core.exceptions import ServiceError
 from app.database.session import get_session
-from app.models import Dataset, User
+from app.models import Dataset, RawRecord, User
 from app.schemas.dataset import (
     DatasetCreate,
     DatasetResponse,
@@ -16,7 +18,9 @@ from app.schemas.dataset import (
     SchemaCreate,
     SchemaResponse,
 )
+from app.schemas.profiling import ProfileResponse, RecordSummary
 from app.services import datasets as dataset_service
+from app.services import profiling as profiling_service
 from app.services import schemas as schema_service
 from app.services.access import dataset_access
 
@@ -161,3 +165,81 @@ def revoke_permission(
     dataset = dataset_access(session, user, dataset_id, "MANAGE")
     dataset_service.revoke(session, dataset, user_id, user)
     return success(None, "revoked")
+
+
+@router.get("/{dataset_id}/profile")
+def dataset_profile(
+    dataset_id: UUID,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    dataset = dataset_access(session, user, dataset_id)
+    profile = profiling_service.profile_dataset(session, dataset)
+    return success(
+        ProfileResponse(**profile).model_dump(mode="json"),
+        "profiled the most recent ingestion",
+    )
+
+
+@router.get("/{dataset_id}/records")
+def list_records(
+    dataset_id: UUID,
+    status: Literal["VALID", "WARNING", "INVALID"] | None = Query(default=None),
+    job_id: UUID | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    dataset = dataset_access(session, user, dataset_id)
+    conditions = [RawRecord.dataset_id == dataset.id]
+    if status:
+        conditions.append(RawRecord.validation_status == status)
+    if job_id is not None:
+        # The profile describes one job; without this the list silently spans every batch.
+        conditions.append(RawRecord.job_id == job_id)
+
+    total = session.scalar(select(func.count()).select_from(RawRecord).where(*conditions)) or 0
+    rows = session.scalars(
+        select(RawRecord)
+        .where(*conditions)
+        .order_by(RawRecord.created_at.desc(), RawRecord.row_number)
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    items = [
+        RecordSummary(
+            id=row.id,
+            job_id=row.job_id,
+            row_number=row.row_number,
+            record_reference=row.record_reference,
+            validation_status=row.validation_status,
+            payload=row.payload,
+        ).model_dump(mode="json")
+        for row in rows
+    ]
+    return success({"items": items, "total": total, "limit": limit, "offset": offset})
+
+
+@router.get("/{dataset_id}/records/{record_id}")
+def get_record(
+    dataset_id: UUID,
+    record_id: UUID,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    dataset = dataset_access(session, user, dataset_id)
+    record = session.get(RawRecord, record_id)
+    # Scoped to the dataset in the path: a record id alone must not reach another tenant.
+    if record is None or record.dataset_id != dataset.id:
+        raise ServiceError("RECORD_NOT_FOUND", "no record with that id in this dataset", 404)
+    return success(
+        RecordSummary(
+            id=record.id,
+            job_id=record.job_id,
+            row_number=record.row_number,
+            record_reference=record.record_reference,
+            validation_status=record.validation_status,
+            payload=record.payload,
+        ).model_dump(mode="json")
+    )
