@@ -53,10 +53,15 @@ def process_all(session: Session) -> int:
 
 def run_forever(poll_seconds: float = POLL_SECONDS) -> None:
     session = get_session_factory()()
-    while True:
-        job = run_once(session)
-        if job is None:
-            time.sleep(poll_seconds)
+    try:
+        while True:
+            job = run_once(session)
+            if job is None:
+                time.sleep(poll_seconds)
+    finally:
+        # An abandoned session keeps its connection checked out with an open transaction,
+        # which blocks DDL from any other connection.
+        session.close()
 
 
 def main() -> None:

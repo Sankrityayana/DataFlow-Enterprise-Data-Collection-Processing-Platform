@@ -27,8 +27,19 @@ def fresh_database():
     get_engine.cache_clear()
     get_session_factory.cache_clear()
     shutil.rmtree("/tmp/dataflow-test-storage", ignore_errors=True)
-    Base.metadata.drop_all(get_engine())
-    Base.metadata.create_all(get_engine())
+    engine = get_engine()
+    if engine.dialect.name != "sqlite":
+        # A session left open by a test would otherwise block drop_all for ever.
+        from sqlalchemy import event
+
+        @event.listens_for(engine, "connect")
+        def _lock_timeout(dbapi_connection, connection_record):
+            cursor = dbapi_connection.cursor()
+            cursor.execute("SET lock_timeout = '5s'")
+            cursor.close()
+
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
     LOGIN_LIMITER.reset()
     yield
     get_settings.cache_clear()
