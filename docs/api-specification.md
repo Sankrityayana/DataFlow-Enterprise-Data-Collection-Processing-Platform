@@ -199,3 +199,33 @@ Writes are cookie-authenticated and require an `X-CSRF-Token` header matching th
   - query `job_id`
   - query `limit`
   - query `offset`
+
+## `/api/v1/quarantine`
+
+- **GET** — List Quarantine
+  - query `status`
+  - query `dataset_id`
+  - query `job_id`
+  - query `limit`
+  - query `offset`
+
+## `/api/v1/quarantine/{quarantine_id}`
+
+- **GET** — Get Quarantine
+  - query `quarantine_id`
+
+## `/api/v1/quarantine/{quarantine_id}/correct`
+
+- **POST** — Correct Quarantine
+  - query `quarantine_id`
+  - body `application/json`
+
+## `/api/v1/quarantine/{quarantine_id}/reject`
+
+- **POST** — Reject Quarantine
+  - query `quarantine_id`
+
+## `/api/v1/quarantine/{quarantine_id}/retry`
+
+- **POST** — Retry Quarantine
+  - query `quarantine_id`

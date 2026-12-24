@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api import audit, auth, cleaning_rules, datasets, health, ingestions
+from app.api import audit, auth, cleaning_rules, datasets, health, ingestions, quarantine
 
 api_router = APIRouter(prefix="/api/v1")
 api_router.include_router(health.router)
@@ -9,3 +9,4 @@ api_router.include_router(datasets.router)
 api_router.include_router(ingestions.router)
 api_router.include_router(audit.router)
 api_router.include_router(cleaning_rules.router)
+api_router.include_router(quarantine.router)

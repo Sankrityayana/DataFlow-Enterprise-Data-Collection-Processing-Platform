@@ -8,6 +8,7 @@ from app.models import (
     Dataset,
     IngestionJob,
     ProcessedRecord,
+    QuarantineRecord,
     TransformationLog,
 )
 from app.processors import cross_rules, validators
@@ -48,6 +49,7 @@ def _clean(
 
     # Replacing, not appending: a rule changed after the first run must not double the log.
     session.execute(delete(TransformationLog).where(TransformationLog.job_id == job.id))
+    session.execute(delete(QuarantineRecord).where(QuarantineRecord.job_id == job.id))
     session.execute(delete(ProcessedRecord).where(ProcessedRecord.job_id == job.id))
 
     counts: dict[str, int] = defaultdict(int)
@@ -105,6 +107,13 @@ def _clean(
                             reason=reason,
                         )
                     )
+                    session.add(
+                        QuarantineRecord(
+                            raw_record_id=record.id,
+                            job_id=job.id,
+                            reason=reason,
+                        )
+                    )
                     if policy == "KEEP_FIRST":
                         counts["dropped"] += 1
                     counts[classification.lower()] += 1
@@ -112,13 +121,19 @@ def _clean(
                 seen.add(key)
 
             issues = validators.validate_record(payload, fields) + cross_rules.check(payload, rules)
-            if any(issue.severity == SEVERITY_ERROR for issue in issues):
+            errors = [issue for issue in issues if issue.severity == SEVERITY_ERROR]
+            if errors:
                 # Cleaned and still wrong: a person has to look, so it is not silently kept.
                 classification = "QUARANTINED"
+                reason = "fails validation on: " + ", ".join(
+                    f"{issue.field_name} ({issue.error_code})" for issue in errors
+                )
             elif changes:
                 classification = "CORRECTED"
+                reason = ""
             else:
                 classification = "VALID"
+                reason = ""
 
             session.add(
                 ProcessedRecord(
@@ -127,8 +142,17 @@ def _clean(
                     job_id=job.id,
                     processed_payload=payload,
                     classification=classification,
+                    reason=reason[:MAX_REASON_CHARS],
                 )
             )
+            if classification == "QUARANTINED":
+                session.add(
+                    QuarantineRecord(
+                        raw_record_id=record.id,
+                        job_id=job.id,
+                        reason=reason[:MAX_REASON_CHARS],
+                    )
+                )
             counts[classification.lower()] += 1
 
             for rule, name, original, cleaned in changes:

@@ -18,6 +18,7 @@ READERS = {
     "cleaning_rules": "/cleaning-rules",
     "processed_records": "/processed-records",
     "transformation_logs": "/transformations",
+    "quarantine_records": "/quarantine",
 }
 INTERNAL = {
     "refresh_tokens": "token hashes are never returned to a client",
@@ -77,6 +78,7 @@ WIDTHS = {
     ("raw_records", "validation_status"): "enum",
     ("refresh_tokens", "token_hash"): "generated",
     ("transformation_logs", "field_name"): "validated",
+    ("quarantine_records", "status"): "enum",
     ("users", "email"): "validated",
     ("users", "password_hash"): "generated",
     ("users", "role"): "enum",

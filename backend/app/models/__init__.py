@@ -6,6 +6,7 @@ from app.models.dataset_schema import DatasetSchema
 from app.models.idempotency_key import IdempotencyKey
 from app.models.ingestion_job import JOB_STATUSES, IngestionJob
 from app.models.processed_record import CLASSIFICATIONS, ProcessedRecord
+from app.models.quarantine_record import QUARANTINE_STATUSES, QuarantineRecord
 from app.models.raw_record import RawRecord
 from app.models.refresh_token import RefreshToken
 from app.models.transformation_log import TransformationLog
@@ -17,6 +18,7 @@ __all__ = [
     "CLEANING_OPERATIONS",
     "JOB_STATUSES",
     "PERMISSION_LEVELS",
+    "QUARANTINE_STATUSES",
     "ROLES",
     "SEVERITIES",
     "SOURCE_TYPES",
@@ -31,6 +33,7 @@ __all__ = [
     "IdempotencyKey",
     "IngestionJob",
     "RawRecord",
+    "QuarantineRecord",
     "RefreshToken",
     "User",
     "ValidationIssue",

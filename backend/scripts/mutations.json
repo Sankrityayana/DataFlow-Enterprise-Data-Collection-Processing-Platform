@@ -123,8 +123,8 @@
   {
     "name": "processing: a failing record is still accepted",
     "file": "backend/app/services/processing.py",
-    "old": "        if any(issue.severity == SEVERITY_ERROR for issue in issues):",
-    "new": "        if False:",
+    "old": "            errors = [issue for issue in issues if issue.severity == SEVERITY_ERROR]\n            if errors:",
+    "new": "            errors = []\n            if errors:",
     "tests": [
       "tests/test_processing_service.py"
     ]
@@ -191,6 +191,51 @@
     "new": "        rows = list(session.scalars(statement.limit(batch_size + 1).offset(offset)).all())",
     "tests": [
       "tests/test_chunks.py"
+    ]
+  },
+  {
+    "name": "quarantine: a correction that still fails is accepted",
+    "file": "backend/app/services/quarantine.py",
+    "old": "    if errors:\n        _review(row, user, \"UNDER_INVESTIGATION\")\n        session.commit()\n        raise ServiceError(\n            \"CORRECTION_INVALID\",",
+    "new": "    if False:\n        _review(row, user, \"UNDER_INVESTIGATION\")\n        session.commit()\n        raise ServiceError(\n            \"CORRECTION_INVALID\",",
+    "tests": [
+      "tests/test_quarantine.py"
+    ]
+  },
+  {
+    "name": "quarantine: a rejected record can be reopened",
+    "file": "backend/app/services/quarantine.py",
+    "old": "def correct(session: Session, user: User, quarantine_id, payload: dict) -> dict:\n    row, record = _row(session, user, quarantine_id)\n    if row.status == TERMINAL:",
+    "new": "def correct(session: Session, user: User, quarantine_id, payload: dict) -> dict:\n    row, record = _row(session, user, quarantine_id)\n    if False:",
+    "tests": [
+      "tests/test_quarantine.py"
+    ]
+  },
+  {
+    "name": "quarantine: the list ignores visibility",
+    "file": "backend/app/services/quarantine.py",
+    "old": "    conditions = [RawRecord.dataset_id.in_(visible_dataset_ids(session, user))]",
+    "new": "    conditions = []",
+    "tests": [
+      "tests/test_quarantine.py"
+    ]
+  },
+  {
+    "name": "quarantine: an archived dataset accepts a correction",
+    "file": "backend/app/services/quarantine.py",
+    "old": "    if dataset.status == \"ARCHIVED\":\n        raise ServiceError(\"DATASET_ARCHIVED\", \"this dataset is archived\", 409)",
+    "new": "    if False:\n        raise ServiceError(\"DATASET_ARCHIVED\", \"this dataset is archived\", 409)",
+    "tests": [
+      "tests/test_quarantine.py"
+    ]
+  },
+  {
+    "name": "quarantine: reject leaves the processed record quarantined",
+    "file": "backend/app/services/quarantine.py",
+    "old": "    processed = _processed(session, row)\n    processed.classification = \"REJECTED\"",
+    "new": "    processed = _processed(session, row)\n    pass",
+    "tests": [
+      "tests/test_quarantine.py"
     ]
   }
 ]

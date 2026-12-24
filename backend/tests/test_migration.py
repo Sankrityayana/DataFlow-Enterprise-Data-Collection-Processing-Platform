@@ -42,6 +42,7 @@ def test_migration_compiles_to_postgres_ddl():
     assert "CREATE TABLE audit_logs" in sql
     assert "CREATE TABLE cleaning_rules" in sql
     assert "CREATE TABLE processed_records" in sql
+    assert "CREATE TABLE quarantine_records" in sql
     assert "CREATE TABLE transformation_logs" in sql
     assert "ADD COLUMN validation_status VARCHAR(10)" in sql
     assert "ADD COLUMN schema_version INTEGER" in sql
