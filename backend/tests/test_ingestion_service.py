@@ -43,7 +43,7 @@ def test_a_valid_file_creates_a_job_and_its_rows(world):
     assert job.status == "COMPLETED"
     assert job.total_records == 2
     assert job.processed_records == 2
-    rows = session.query(RawRecord).filter_by(job_id=job.id).all()
+    rows = session.query(RawRecord).filter_by(job_id=job.id).order_by(RawRecord.row_number).all()
     assert len(rows) == 2
     assert rows[0].payload["email"] == "a@example.com"
     assert rows[0].record_reference == "1"

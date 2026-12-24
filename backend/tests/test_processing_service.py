@@ -253,6 +253,11 @@ def test_a_job_that_has_not_been_validated_is_refused(world):
 def test_processing_a_job_whose_dataset_is_gone_is_a_404(world):
     from uuid import uuid4
 
+    from app.database.session import get_engine
+
+    if get_engine().dialect.name != "sqlite":
+        pytest.skip("foreign keys stop the row pointing at a missing dataset")
+
     from app.core.exceptions import ServiceError
 
     session, owner, dataset, storage = world

@@ -137,6 +137,11 @@ def test_an_undeclared_column_warns_without_rejecting(world):
 def test_validating_a_job_for_a_missing_dataset_is_a_404(world):
     from uuid import uuid4
 
+    from app.database.session import get_engine
+
+    if get_engine().dialect.name != "sqlite":
+        pytest.skip("foreign keys stop the row pointing at a missing dataset")
+
     from app.core.exceptions import ServiceError
 
     session, owner, dataset, storage = world
