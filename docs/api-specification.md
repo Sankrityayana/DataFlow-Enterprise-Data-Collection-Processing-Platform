@@ -46,6 +46,14 @@ Writes are cookie-authenticated and require an `X-CSRF-Token` header matching th
 - **POST** — Register
   - body `application/json`
 
+## `/api/v1/cleaning-rules/{rule_id}`
+
+- **DELETE** — Delete Rule
+  - query `rule_id`
+- **PATCH** — Update Rule
+  - query `rule_id`
+  - body `application/json`
+
 ## `/api/v1/datasets`
 
 - **GET** — List Datasets
@@ -68,6 +76,14 @@ Writes are cookie-authenticated and require an `X-CSRF-Token` header matching th
 
 - **POST** — Archive Dataset
   - query `dataset_id`
+
+## `/api/v1/datasets/{dataset_id}/cleaning-rules`
+
+- **GET** — List Rules
+  - query `dataset_id`
+- **POST** — Create Rule
+  - query `dataset_id`
+  - body `application/json`
 
 ## `/api/v1/datasets/{dataset_id}/ingestions/records`
 

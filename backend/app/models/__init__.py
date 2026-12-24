@@ -1,4 +1,5 @@
 from app.models.audit_log import AuditLog
+from app.models.cleaning_rule import CLEANING_OPERATIONS, CleaningRule
 from app.models.dataset import SOURCE_TYPES, STATUSES, Dataset
 from app.models.dataset_permission import PERMISSION_LEVELS, DatasetPermission
 from app.models.dataset_schema import DatasetSchema
@@ -10,6 +11,7 @@ from app.models.user import ROLES, User
 from app.models.validation_issue import SEVERITIES, ValidationIssue
 
 __all__ = [
+    "CLEANING_OPERATIONS",
     "JOB_STATUSES",
     "PERMISSION_LEVELS",
     "ROLES",
@@ -17,6 +19,7 @@ __all__ = [
     "SOURCE_TYPES",
     "STATUSES",
     "AuditLog",
+    "CleaningRule",
     "Dataset",
     "DatasetPermission",
     "DatasetSchema",

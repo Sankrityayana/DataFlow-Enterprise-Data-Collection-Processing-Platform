@@ -1,7 +1,7 @@
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 
-from sqlalchemy import JSON, DateTime, ForeignKey, String, func
+from sqlalchemy import JSON, DateTime, ForeignKey, String
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -23,6 +23,7 @@ class AuditLog(Base):
     detail: Mapped[dict | None] = mapped_column(
         JSON().with_variant(JSONB(), "postgresql"), default=None
     )
+    # Microsecond ordering so paginating the trail cannot repeat or skip a row.
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), index=True
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), index=True
     )

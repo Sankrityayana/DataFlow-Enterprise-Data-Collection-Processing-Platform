@@ -115,3 +115,35 @@ export function listRecords(
   const query = jobId ? `?limit=50&job_id=${jobId}` : "?limit=50";
   return request<{ items: DatasetRecord[]; total: number }>(`/datasets/${id}/records${query}`);
 }
+
+export type CleaningRule = {
+  id: string;
+  dataset_id: string;
+  rule_name: string;
+  field_name: string;
+  operation: string;
+  configuration: Record<string, unknown>;
+  is_active: boolean;
+  sequence: number;
+};
+
+export function listCleaningRules(id: string): Promise<{ items: CleaningRule[]; total: number }> {
+  return request<{ items: CleaningRule[]; total: number }>(`/datasets/${id}/cleaning-rules`);
+}
+
+export function createCleaningRule(
+  id: string,
+  rule: { rule_name: string; field_name: string; operation: string; configuration: unknown },
+): Promise<CleaningRule> {
+  return request<CleaningRule>(`/datasets/${id}/cleaning-rules`, {
+    method: "POST",
+    body: JSON.stringify(rule),
+  });
+}
+
+export function setRuleActive(id: string, isActive: boolean): Promise<CleaningRule> {
+  return request<CleaningRule>(`/cleaning-rules/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify({ is_active: isActive }),
+  });
+}

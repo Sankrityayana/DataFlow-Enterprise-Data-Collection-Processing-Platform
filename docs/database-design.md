@@ -15,6 +15,7 @@ PostgreSQL. UUID primary keys, foreign keys enforced, JSONB only for record payl
 - `idempotency_keys`
 - `validation_issues`
 - `audit_logs`
+- `cleaning_rules`
 <!-- /implemented-tables -->
 
 This block is checked against the SQLAlchemy metadata on every test run, so it cannot drift.
