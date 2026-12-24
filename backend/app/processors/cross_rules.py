@@ -36,7 +36,8 @@ def _number(value: Any) -> Decimal | None:
 
 
 def _violation(fields: list[str], code: str, message: str, value: Any) -> Issue:
-    return Issue(", ".join(fields), code, SEVERITY_ERROR, message, value)
+    # validation_issues.field_name is 200 characters; several field names joined can pass it.
+    return Issue(", ".join(fields)[:200], code, SEVERITY_ERROR, message, value)
 
 
 def check(record: dict[str, Any], rules: list[dict[str, Any]]) -> list[Issue]:

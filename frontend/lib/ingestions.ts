@@ -82,3 +82,23 @@ export async function listIssues(id: string): Promise<{ items: Issue[]; total: n
   });
   return read<{ items: Issue[]; total: number }>(response);
 }
+
+export type ProcessSummary = {
+  job_id: string;
+  total_records: number;
+  valid: number;
+  corrected: number;
+  quarantined: number;
+  rejected: number;
+  dropped: number;
+  transformations: number;
+};
+
+export async function processJob(id: string): Promise<ProcessSummary> {
+  const response = await fetch(`/api/v1/ingestions/${id}/process`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "X-CSRF-Token": csrfToken() },
+  });
+  return read<ProcessSummary>(response);
+}

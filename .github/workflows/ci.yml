@@ -22,6 +22,37 @@ jobs:
       - run: ruff format --check .
       - run: pytest
 
+  backend-postgres:
+    # The suite normally runs on SQLite, which ignores foreign keys and VARCHAR(n).
+    # This job runs the same tests on Postgres so those differences stop being invisible.
+    # Non-blocking until it has been green once; see the run log for what it reports.
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: dataflow_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - run: pytest
+        env:
+          DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/dataflow_test
+
   frontend:
     runs-on: ubuntu-latest
     defaults:

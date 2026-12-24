@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import ServiceError
 from app.models import IngestionJob, RawRecord, ValidationIssue
 from app.processors import cross_rules, validators
+from app.services import processing as processing_service
 from app.services import schemas as schema_service
 
 
@@ -112,4 +113,5 @@ def report(session: Session, job: IngestionJob) -> dict:
             "by_code": dict(by_code),
         },
         "records": dict(by_status),
+        "processing": processing_service.summary(session, job),
     }

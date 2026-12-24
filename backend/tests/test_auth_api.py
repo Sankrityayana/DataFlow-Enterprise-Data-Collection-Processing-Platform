@@ -208,6 +208,11 @@ def test_refresh_for_a_missing_user_is_rejected(client):
     from uuid import uuid4
 
     from app.core.security import hash_refresh_token
+    from app.database.session import get_engine
+
+    if get_engine().dialect.name != "sqlite":
+        # On Postgres the token is cascaded away with its user, so this state cannot exist.
+        pytest.skip("foreign keys are enforced, so the orphan row cannot be written")
 
     # Inserted directly: a token whose owner no longer exists must not mint a session.
     session = get_session_factory()()

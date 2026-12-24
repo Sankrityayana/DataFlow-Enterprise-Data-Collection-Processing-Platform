@@ -24,6 +24,8 @@ MAX_RECORDS_PER_REQUEST = 1000
 # Match the column widths: SQLite ignores them, Postgres raises, so check in code.
 MAX_FILENAME_CHARS = 300
 MAX_IDEMPOTENCY_KEY_CHARS = 200
+# Matches raw_records.record_reference.
+MAX_RECORD_REFERENCE_CHARS = 200
 
 logger = get_logger(__name__)
 
@@ -112,7 +114,7 @@ def _persist(
             RawRecord(
                 job_id=job.id,
                 dataset_id=dataset.id,
-                record_reference=str(row.get("record_id", "")),
+                record_reference=str(row.get("record_id", ""))[:MAX_RECORD_REFERENCE_CHARS],
                 payload=row,
                 row_number=index,
             )

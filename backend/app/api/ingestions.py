@@ -11,12 +11,19 @@ from app.core.exceptions import ServiceError
 from app.core.settings import get_settings
 from app.core.storage import get_storage
 from app.database.session import get_session
-from app.models import Dataset, DatasetPermission, IngestionJob, User, ValidationIssue
+from app.models import (
+    IngestionJob,
+    TransformationLog,
+    User,
+    ValidationIssue,
+)
 from app.schemas.ingestion import JobResponse, RecordsRequest
+from app.schemas.processing import ProcessResponse, TransformationResponse
 from app.schemas.validation import IssueResponse
 from app.services import ingestion as ingestion_service
+from app.services import processing as processing_service
 from app.services import validation as validation_service
-from app.services.access import dataset_access
+from app.services.access import dataset_access, visible_dataset_ids
 
 router = APIRouter(tags=["ingestions"], dependencies=[Depends(csrf_protect)])
 
@@ -94,17 +101,7 @@ def list_ingestions(
         dataset_access(session, user, dataset_id)
         visible = [dataset_id]
     else:
-        visible = [
-            row
-            for row in session.scalars(select(Dataset.id).where(Dataset.owner_id == user.id)).all()
-        ] + [
-            row
-            for row in session.scalars(
-                select(DatasetPermission.dataset_id).where(DatasetPermission.user_id == user.id)
-            ).all()
-        ]
-        if user.role == "ADMIN":
-            visible = [row for row in session.scalars(select(Dataset.id)).all()]
+        visible = visible_dataset_ids(session, user)
 
     rows, total = ingestion_service.list_jobs(session, visible, limit, offset)
     return success(
@@ -125,11 +122,11 @@ def get_ingestion(
     return success(_present(job))
 
 
-def _accessible_job(session: Session, user: User, job_id) -> IngestionJob:
+def _accessible_job(session: Session, user: User, job_id, level: str = "VIEW") -> IngestionJob:
     job = session.get(IngestionJob, job_id)
     if job is None:
         raise ServiceError("JOB_NOT_FOUND", "no ingestion job with that id", 404)
-    dataset_access(session, user, job.dataset_id)
+    dataset_access(session, user, job.dataset_id, level)
     return job
 
 
@@ -180,3 +177,48 @@ def job_report(
 ) -> dict:
     job = _accessible_job(session, user, job_id)
     return success(validation_service.report(session, job))
+
+
+@router.post("/ingestions/{job_id}/process")
+def process_ingestion(
+    job_id: UUID,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    job = _accessible_job(session, user, job_id, "MANAGE")
+    summary = processing_service.process_job(session, job)
+    return success(ProcessResponse(**summary).model_dump(mode="json"), "processing finished")
+
+
+@router.get("/ingestions/{job_id}/transformations")
+def list_transformations(
+    job_id: UUID,
+    limit: int = Query(default=50, ge=1, le=MAX_LIMIT),
+    offset: int = Query(default=0, ge=0),
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    job = _accessible_job(session, user, job_id)
+    conditions = [TransformationLog.job_id == job.id]
+    total = (
+        session.scalar(select(func.count()).select_from(TransformationLog).where(*conditions)) or 0
+    )
+    rows = session.scalars(
+        select(TransformationLog)
+        .where(*conditions)
+        .order_by(TransformationLog.created_at, TransformationLog.id)
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    items = [
+        TransformationResponse(
+            id=row.id,
+            raw_record_id=row.raw_record_id,
+            field_name=row.field_name,
+            original_value=row.original_value,
+            corrected_value=row.corrected_value,
+            rule_id=row.rule_id,
+        ).model_dump(mode="json")
+        for row in rows
+    ]
+    return success({"items": items, "total": total, "limit": limit, "offset": offset})

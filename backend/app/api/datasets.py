@@ -9,7 +9,7 @@ from app.api.deps import csrf_protect, current_user, require_roles
 from app.core.envelope import success
 from app.core.exceptions import ServiceError
 from app.database.session import get_session
-from app.models import Dataset, RawRecord, User
+from app.models import Dataset, ProcessedRecord, RawRecord, User
 from app.schemas.dataset import (
     DatasetCreate,
     DatasetResponse,
@@ -18,6 +18,7 @@ from app.schemas.dataset import (
     SchemaCreate,
     SchemaResponse,
 )
+from app.schemas.processing import ProcessedRecordResponse
 from app.schemas.profiling import ProfileResponse, RecordSummary
 from app.services import datasets as dataset_service
 from app.services import profiling as profiling_service
@@ -243,3 +244,47 @@ def get_record(
             payload=record.payload,
         ).model_dump(mode="json")
     )
+
+
+@router.get("/{dataset_id}/processed-records")
+def list_processed_records(
+    dataset_id: UUID,
+    classification: Literal["VALID", "CORRECTED", "QUARANTINED", "REJECTED"] | None = Query(
+        default=None
+    ),
+    job_id: UUID | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    dataset = dataset_access(session, user, dataset_id)
+    conditions = [ProcessedRecord.dataset_id == dataset.id]
+    if classification:
+        conditions.append(ProcessedRecord.classification == classification)
+    if job_id is not None:
+        # Same reason as the raw record list: a dataset can hold more than one batch.
+        conditions.append(ProcessedRecord.job_id == job_id)
+
+    total = (
+        session.scalar(select(func.count()).select_from(ProcessedRecord).where(*conditions)) or 0
+    )
+    rows = session.scalars(
+        select(ProcessedRecord)
+        .where(*conditions)
+        .order_by(ProcessedRecord.created_at.desc(), ProcessedRecord.id)
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    items = [
+        ProcessedRecordResponse(
+            id=row.id,
+            raw_record_id=row.raw_record_id,
+            job_id=row.job_id,
+            classification=row.classification,
+            reason=row.reason,
+            processed_payload=row.processed_payload,
+        ).model_dump(mode="json")
+        for row in rows
+    ]
+    return success({"items": items, "total": total, "limit": limit, "offset": offset})

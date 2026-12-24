@@ -1,8 +1,9 @@
 from sqlalchemy import func, select
+from sqlalchemy import update as sql_update
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import ServiceError
-from app.models import CleaningRule, Dataset, User
+from app.models import CleaningRule, Dataset, TransformationLog, User
 from app.processors import cleaning
 from app.services import schemas as schema_service
 
@@ -106,5 +107,12 @@ def update(
 
 
 def delete(session: Session, rule: CleaningRule) -> None:
+    # Cleared here rather than left to ON DELETE SET NULL: SQLite does not enforce it, so
+    # the same delete would leave a dangling id in tests and a null in production.
+    session.execute(
+        sql_update(TransformationLog)
+        .where(TransformationLog.rule_id == rule.id)
+        .values(rule_id=None)
+    )
     session.delete(rule)
     session.commit()

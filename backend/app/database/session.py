@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.core.settings import get_settings
+from app.database import guards  # noqa: F401
 
 # SQLite is used for tests only and does not enforce foreign keys, so services validate
 # referenced ids explicitly rather than trusting an IntegrityError.

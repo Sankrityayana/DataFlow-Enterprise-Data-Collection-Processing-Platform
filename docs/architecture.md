@@ -61,3 +61,21 @@ The reason is that the project is built by one person working in reviewed phases
 tested, reviewed and approved before it is committed, so a branch would add a merge step without
 adding a reviewer. The cost is a history without pull-request discussion, which is recorded here
 rather than left for a reader to notice.
+
+
+## Tests run on SQLite; production runs on Postgres
+
+The suite runs against an in-memory SQLite database because it is fast and needs no
+service. SQLite does not enforce foreign keys, ignores `VARCHAR(n)`, and does not run
+`ON DELETE SET NULL`, so a write that Postgres would reject can pass every test.
+
+Three guards close that gap:
+
+- `app/database/guards.py` refuses any string longer than its column on flush, so an
+  over-long value fails in tests the way it would fail in production.
+- Services check referenced ids explicitly instead of trusting an `IntegrityError`.
+- A `backend-postgres` CI job runs the same suite against `postgres:16`.
+
+`tests/test_structural.py` keeps two rules visible: every table must have a route that
+reads it or a stated reason it does not, and every `String(n)` column must have a recorded
+decision about how it is kept inside its width.

@@ -1,0 +1,150 @@
+[
+  {
+    "name": "access: admin loses universal access",
+    "file": "backend/app/services/access.py",
+    "old": "    if user.role == \"ADMIN\":\n        return \"MANAGE\"",
+    "new": "    if False:\n        return \"MANAGE\"",
+    "tests": [
+      "tests/test_access.py"
+    ]
+  },
+  {
+    "name": "access: forbidden answered with 403",
+    "file": "backend/app/services/access.py",
+    "old": "    if granted is None or _rank(granted) < _rank(level):\n        raise ServiceError(\"DATASET_NOT_FOUND\", \"no dataset with that id\", 404)",
+    "new": "    if granted is None or _rank(granted) < _rank(level):\n        raise ServiceError(\"DATASET_NOT_FOUND\", \"no dataset with that id\", 403)",
+    "tests": [
+      "tests/test_access.py"
+    ]
+  },
+  {
+    "name": "access: visible datasets ignore grants",
+    "file": "backend/app/services/access.py",
+    "old": "    return list({*owned, *granted})",
+    "new": "    return list(owned)",
+    "tests": [
+      "tests/test_datasets_api.py",
+      "tests/test_ingestion_api.py"
+    ]
+  },
+  {
+    "name": "security: every password verifies",
+    "file": "backend/app/core/security.py",
+    "old": "        return _hasher.verify(password_hash, password)",
+    "new": "        return True",
+    "tests": [
+      "tests/test_security.py",
+      "tests/test_auth_api.py"
+    ]
+  },
+  {
+    "name": "deps: csrf always passes",
+    "file": "backend/app/api/deps.py",
+    "old": "    if not cookie or not header or not secrets.compare_digest(cookie, header):",
+    "new": "    if False:",
+    "tests": [
+      "tests/test_csrf.py"
+    ]
+  },
+  {
+    "name": "ingestion: job filter dropped",
+    "file": "backend/app/services/ingestion.py",
+    "old": "    conditions = [IngestionJob.dataset_id.in_(dataset_ids)]",
+    "new": "    conditions = []",
+    "tests": [
+      "tests/test_ingestion_api.py",
+      "tests/test_ingestion_service.py"
+    ]
+  },
+  {
+    "name": "ingestion: archived dataset accepts uploads",
+    "file": "backend/app/services/ingestion.py",
+    "old": "    if dataset.status == \"ARCHIVED\":",
+    "new": "    if False:",
+    "tests": [
+      "tests/test_ingestion_service.py",
+      "tests/test_ingestion_api.py"
+    ]
+  },
+  {
+    "name": "validators: required field never checked",
+    "file": "backend/app/processors/validators.py",
+    "old": "        if field.get(\"required\"):",
+    "new": "        if False:",
+    "tests": [
+      "tests/test_access.py"
+    ]
+  },
+  {
+    "name": "validators: undeclared columns not warned",
+    "file": "backend/app/processors/validators.py",
+    "old": "        if name not in declared",
+    "new": "        if False",
+    "tests": [
+      "tests/test_validators.py"
+    ]
+  },
+  {
+    "name": "cross: date order not compared",
+    "file": "backend/app/processors/cross_rules.py",
+    "old": "            if first > second:",
+    "new": "            if False:",
+    "tests": [
+      "tests/test_cross_rules.py"
+    ]
+  },
+  {
+    "name": "cleaning: value_map maps unknown values",
+    "file": "backend/app/processors/cleaning.py",
+    "old": "    if key in aliases:\n        return aliases[key], aliases[key] != value",
+    "new": "    if key in aliases:\n        return aliases[key], aliases[key] != value\n    return \"UNKNOWN\", True",
+    "tests": [
+      "tests/test_cleaning_engine.py"
+    ]
+  },
+  {
+    "name": "cleaning: duplicate key joined with a separator",
+    "file": "backend/app/processors/cleaning.py",
+    "old": "    return json.dumps([str(row.get(key, \"\")).strip() for key in keys], ensure_ascii=False)",
+    "new": "    return \"|\".join(str(row.get(key, \"\")).strip() for key in keys)",
+    "tests": [
+      "tests/test_cleaning_engine.py"
+    ]
+  },
+  {
+    "name": "processing: inactive rules are applied",
+    "file": "backend/app/services/processing.py",
+    "old": "            .where(CleaningRule.dataset_id == dataset.id, CleaningRule.is_active.is_(True))",
+    "new": "            .where(CleaningRule.dataset_id == dataset.id)",
+    "tests": [
+      "tests/test_processing_service.py"
+    ]
+  },
+  {
+    "name": "processing: a failing record is still accepted",
+    "file": "backend/app/services/processing.py",
+    "old": "        if any(issue.severity == SEVERITY_ERROR for issue in issues):",
+    "new": "        if False:",
+    "tests": [
+      "tests/test_processing_service.py"
+    ]
+  },
+  {
+    "name": "processing: keep_first discards the record",
+    "file": "backend/app/services/processing.py",
+    "old": "                if policy == \"KEEP_FIRST\":\n                    counts[\"dropped\"] += 1",
+    "new": "                if policy == \"KEEP_FIRST\":\n                    counts[\"dropped\"] += 1\n                    continue",
+    "tests": [
+      "tests/test_processing_service.py"
+    ]
+  },
+  {
+    "name": "guards: string width check removed",
+    "file": "backend/app/database/guards.py",
+    "old": "            if isinstance(value, str) and len(value) > width:",
+    "new": "            if False:",
+    "tests": [
+      "tests/test_width_guard.py"
+    ]
+  }
+]

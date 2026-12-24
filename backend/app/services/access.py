@@ -35,3 +35,15 @@ def dataset_access(session: Session, user: User, dataset_id, level: str = "VIEW"
     if granted is None or _rank(granted) < _rank(level):
         raise ServiceError("DATASET_NOT_FOUND", "no dataset with that id", 404)
     return dataset
+
+
+def visible_dataset_ids(session: Session, user: User) -> list:
+    # The one place that answers "which datasets may this user see". Every list endpoint
+    # calls it, so a filter cannot be forgotten in one of them and left in another.
+    if user.role == "ADMIN":
+        return list(session.scalars(select(Dataset.id)).all())
+    owned = session.scalars(select(Dataset.id).where(Dataset.owner_id == user.id)).all()
+    granted = session.scalars(
+        select(DatasetPermission.dataset_id).where(DatasetPermission.user_id == user.id)
+    ).all()
+    return list({*owned, *granted})

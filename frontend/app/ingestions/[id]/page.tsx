@@ -3,7 +3,16 @@
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { getJob, getReport, listIssues, type Issue, type Job, type Report } from "@/lib/ingestions";
+import {
+  getJob,
+  getReport,
+  listIssues,
+  processJob,
+  type Issue,
+  type Job,
+  type ProcessSummary,
+  type Report,
+} from "@/lib/ingestions";
 
 export default function JobDetailPage() {
   const params = useParams<{ id: string }>();
@@ -12,6 +21,7 @@ export default function JobDetailPage() {
   const [report, setReport] = useState<Report | null>(null);
   const [issues, setIssues] = useState<Issue[]>([]);
   const [failure, setFailure] = useState<string | null>(null);
+  const [summary, setSummary] = useState<ProcessSummary | null>(null);
 
   useEffect(() => {
     if (!id) return;
@@ -31,6 +41,15 @@ export default function JobDetailPage() {
     };
   }, [id]);
 
+  async function runCleaning() {
+    setFailure(null);
+    try {
+      setSummary(await processJob(id));
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : "cleaning failed");
+    }
+  }
+
   return (
     <main className="mx-auto flex min-h-screen max-w-3xl flex-col gap-6 px-6 py-12">
       <header>
@@ -43,6 +62,28 @@ export default function JobDetailPage() {
             : "Loading…"}
         </p>
       </header>
+
+      <section className="rounded-lg border border-slate-200 bg-white p-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-medium uppercase tracking-wide text-slate-500">Cleaning</h2>
+          <button
+            type="button"
+            onClick={runCleaning}
+            className="rounded bg-slate-900 px-3 py-1.5 text-sm font-medium text-white"
+          >
+            Run cleaning
+          </button>
+        </div>
+        {summary ? (
+          <p className="mt-2 text-sm text-slate-600">
+            {summary.valid} valid · {summary.corrected} corrected · {summary.quarantined}{" "}
+            quarantined · {summary.rejected} rejected · {summary.dropped} dropped ·{" "}
+            {summary.transformations} changes
+          </p>
+        ) : (
+          <p className="mt-2 text-sm text-slate-600">Not cleaned yet.</p>
+        )}
+      </section>
 
       {failure ? <p className="text-sm text-red-700">{failure}</p> : null}
 

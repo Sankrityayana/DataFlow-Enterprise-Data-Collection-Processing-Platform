@@ -1,19 +1,13 @@
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import ServiceError
 from app.models import Dataset, DatasetPermission, User
 from app.services import audit as audit_service
+from app.services.access import visible_dataset_ids
 
 MAX_LIMIT = 100
-
-
-def _visible_to(user: User):
-    if user.role == "ADMIN":
-        return None
-    granted = select(DatasetPermission.dataset_id).where(DatasetPermission.user_id == user.id)
-    return or_(Dataset.owner_id == user.id, Dataset.id.in_(granted))
 
 
 def create(session: Session, owner: User, name: str, description: str, source_type: str) -> Dataset:
@@ -57,10 +51,8 @@ def list_for(
     offset: int = 0,
 ) -> tuple[list[Dataset], int]:
     limit = max(1, min(limit, MAX_LIMIT))
-    conditions = []
-    scope = _visible_to(user)
-    if scope is not None:
-        conditions.append(scope)
+    # Always filtered, never conditionally: an empty list must mean "nothing visible".
+    conditions = [Dataset.id.in_(visible_dataset_ids(session, user))]
     if search:
         conditions.append(Dataset.name.ilike(f"%{search}%"))
     if status:

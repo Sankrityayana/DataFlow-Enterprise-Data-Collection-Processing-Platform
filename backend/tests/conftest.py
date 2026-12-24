@@ -4,7 +4,8 @@ import pytest
 
 # Tests never touch a real database, so the scheme guard is relaxed to SQLite here.
 os.environ["APP_ENV"] = "test"
-os.environ["DATABASE_URL"] = "sqlite+pysqlite:///:memory:"
+# An external DATABASE_URL (a Postgres service in CI) is honoured; the default is SQLite.
+os.environ.setdefault("DATABASE_URL", "sqlite+pysqlite:///:memory:")
 os.environ.setdefault("JWT_SECRET", "s" * 32)
 os.environ.setdefault("API_TOKEN", "t" * 16)
 os.environ.setdefault("CORS_ORIGINS", '["http://localhost:3000"]')
@@ -26,6 +27,7 @@ def fresh_database():
     get_engine.cache_clear()
     get_session_factory.cache_clear()
     shutil.rmtree("/tmp/dataflow-test-storage", ignore_errors=True)
+    Base.metadata.drop_all(get_engine())
     Base.metadata.create_all(get_engine())
     LOGIN_LIMITER.reset()
     yield

@@ -238,3 +238,19 @@ def test_an_unknown_comparison_operator_is_refused(client):
     )
     assert response.status_code == 422
     assert response.json()["error"]["field"] == "rules.0.operator"
+
+
+def test_a_field_name_longer_than_its_column_is_refused(client):
+    sign_in(client)
+    dataset_id = client.post(
+        "/api/v1/datasets",
+        json={"name": "longnames", "source_type": "CSV"},
+        headers={"X-CSRF-Token": csrf(client)},
+    ).json()["data"]["id"]
+    response = client.post(
+        f"/api/v1/datasets/{dataset_id}/schemas",
+        json={"definition": {"fields": [{"name": "f" * 250, "type": "string"}]}},
+        headers={"X-CSRF-Token": csrf(client)},
+    )
+    assert response.status_code == 422
+    assert response.json()["error"]["field"] == "fields.0.name"

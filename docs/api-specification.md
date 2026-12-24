@@ -111,6 +111,15 @@ Writes are cookie-authenticated and require an `X-CSRF-Token` header matching th
   - query `dataset_id`
   - query `user_id`
 
+## `/api/v1/datasets/{dataset_id}/processed-records`
+
+- **GET** — List Processed Records
+  - query `dataset_id`
+  - query `classification`
+  - query `job_id`
+  - query `limit`
+  - query `offset`
+
 ## `/api/v1/datasets/{dataset_id}/profile`
 
 - **GET** — Dataset Profile
@@ -169,7 +178,19 @@ Writes are cookie-authenticated and require an `X-CSRF-Token` header matching th
   - query `limit`
   - query `offset`
 
+## `/api/v1/ingestions/{job_id}/process`
+
+- **POST** — Process Ingestion
+  - query `job_id`
+
 ## `/api/v1/ingestions/{job_id}/report`
 
 - **GET** — Job Report
   - query `job_id`
+
+## `/api/v1/ingestions/{job_id}/transformations`
+
+- **GET** — List Transformations
+  - query `job_id`
+  - query `limit`
+  - query `offset`

@@ -8,6 +8,8 @@ from app.processors.cross_rules import OPERATORS, RULE_TYPES
 from app.services import audit as audit_service
 
 FIELD_TYPES = ("string", "integer", "decimal", "boolean", "date", "datetime", "email")
+# Matches the widest column that stores a field name.
+MAX_FIELD_NAME_CHARS = 200
 
 
 def _validate(definition: dict) -> None:
@@ -21,6 +23,13 @@ def _validate(definition: dict) -> None:
                 "INVALID_SCHEMA", "every field needs a name", 422, f"fields.{index}.name"
             )
         name = field["name"]
+        if len(name) > MAX_FIELD_NAME_CHARS:
+            raise ServiceError(
+                "INVALID_SCHEMA",
+                f"field name exceeds {MAX_FIELD_NAME_CHARS} characters",
+                422,
+                f"fields.{index}.name",
+            )
         if name in names:
             raise ServiceError(
                 "INVALID_SCHEMA", f"duplicate field {name}", 422, f"fields.{index}.name"
