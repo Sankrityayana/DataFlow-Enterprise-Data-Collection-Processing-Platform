@@ -282,5 +282,41 @@
     "tests": [
       "tests/test_exporter.py"
     ]
+  },
+  {
+    "name": "reports: a zero denominator becomes zero percent",
+    "file": "backend/app/services/reports.py",
+    "old": "    percent = round(numerator / denominator * 100, 2) if denominator else None",
+    "new": "    percent = round(numerator / denominator * 100, 2) if denominator else 0.0",
+    "tests": [
+      "tests/test_reports_api.py"
+    ]
+  },
+  {
+    "name": "reports: completeness counts every field, not just required ones",
+    "file": "backend/app/services/reports.py",
+    "old": "        field[\"name\"] for field in schema.definition.get(\"fields\", []) if field.get(\"required\")",
+    "new": "        field[\"name\"] for field in schema.definition.get(\"fields\", [])",
+    "tests": [
+      "tests/test_reports_api.py"
+    ]
+  },
+  {
+    "name": "reports: initial validity ignores the validation status",
+    "file": "backend/app/services/reports.py",
+    "old": "    passing_initial = sum(1 for record in raw if record.validation_status != \"INVALID\")",
+    "new": "    passing_initial = len(raw)",
+    "tests": [
+      "tests/test_reports_api.py"
+    ]
+  },
+  {
+    "name": "reports: the dashboard ignores dataset visibility",
+    "file": "backend/app/services/reports.py",
+    "old": "    dataset_ids = visible_dataset_ids(session, user)",
+    "new": "    dataset_ids = [row.id for row in session.scalars(select(Dataset)).all()]",
+    "tests": [
+      "tests/test_reports_api.py"
+    ]
   }
 ]

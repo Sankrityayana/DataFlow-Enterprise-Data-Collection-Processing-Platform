@@ -4,8 +4,9 @@ Enterprise data collection, validation and processing platform. Upload CSV or JS
 records through the REST API; the platform validates every record against a versioned schema,
 records each problem it finds, and keeps the original bytes so nothing is lost.
 
-Status: **phases 1 to 7 complete** — authentication, datasets and schemas, ingestion,
-validation, profiling, cleaning, and the background worker. Quarantine and export are next.
+Status: **phases 1 to 8 complete** — authentication, datasets and schemas, ingestion,
+validation, profiling, cleaning, the background worker, quarantine, exports and the
+quality dashboard. Deployment and the demo dataset are next.
 
 ## Problem
 
@@ -31,7 +32,9 @@ declares, and tells them exactly what is wrong, where, and what the original val
 | Profiling | Column statistics, missing rates, duplicates, observed types |
 | Cleaning | Eight operations, four cross-field rules, transformation log |
 | Worker | Postgres-backed queue, batched processing, progress endpoint |
-| Quarantine, export | Not built yet |
+| Quarantine | Rejected records held for review; correct, retry or reject them |
+| Exports | CSV and JSON downloads with formula-safe cells |
+| Quality report | Completeness, validity, duplicate and correction rates with denominators |
 
 ## Architecture
 

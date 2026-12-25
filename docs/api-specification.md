@@ -54,6 +54,10 @@ Writes are cookie-authenticated and require an `X-CSRF-Token` header matching th
   - query `rule_id`
   - body `application/json`
 
+## `/api/v1/dashboard`
+
+- **GET** — Dashboard
+
 ## `/api/v1/datasets`
 
 - **GET** — List Datasets
@@ -129,6 +133,11 @@ Writes are cookie-authenticated and require an `X-CSRF-Token` header matching th
 ## `/api/v1/datasets/{dataset_id}/profile`
 
 - **GET** — Dataset Profile
+  - query `dataset_id`
+
+## `/api/v1/datasets/{dataset_id}/quality-report`
+
+- **GET** — Dataset Quality Report
   - query `dataset_id`
 
 ## `/api/v1/datasets/{dataset_id}/records`
