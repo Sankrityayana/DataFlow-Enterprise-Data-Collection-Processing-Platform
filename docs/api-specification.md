@@ -85,6 +85,12 @@ Writes are cookie-authenticated and require an `X-CSRF-Token` header matching th
   - query `dataset_id`
   - body `application/json`
 
+## `/api/v1/datasets/{dataset_id}/exports`
+
+- **POST** — Create Export
+  - query `dataset_id`
+  - body `application/json`
+
 ## `/api/v1/datasets/{dataset_id}/ingestions/records`
 
 - **POST** — Ingest Records
@@ -153,6 +159,23 @@ Writes are cookie-authenticated and require an `X-CSRF-Token` header matching th
 - **GET** — Get Schema
   - query `dataset_id`
   - query `version`
+
+## `/api/v1/exports`
+
+- **GET** — List Exports
+  - query `dataset_id`
+  - query `limit`
+  - query `offset`
+
+## `/api/v1/exports/{export_id}`
+
+- **GET** — Get Export
+  - query `export_id`
+
+## `/api/v1/exports/{export_id}/download`
+
+- **GET** — Download Export
+  - query `export_id`
 
 ## `/api/v1/health`
 

@@ -237,5 +237,50 @@
     "tests": [
       "tests/test_quarantine.py"
     ]
+  },
+  {
+    "name": "exporter: a formula cell is not neutralised",
+    "file": "backend/app/processors/exporter.py",
+    "old": "    if text[0] in UNSAFE_PREFIXES and not PLAIN_NUMBER.match(text):",
+    "new": "    if False:",
+    "tests": [
+      "tests/test_exporter.py"
+    ]
+  },
+  {
+    "name": "exports: the classification filter is ignored",
+    "file": "backend/app/services/exports.py",
+    "old": "    if classification:\n        statement = statement.where(ProcessedRecord.classification == classification)",
+    "new": "    if False:\n        statement = statement.where(ProcessedRecord.classification == classification)",
+    "tests": [
+      "tests/test_exports_api.py"
+    ]
+  },
+  {
+    "name": "exports: an empty dataset is exported anyway",
+    "file": "backend/app/services/exports.py",
+    "old": "    if not rows:\n        raise ServiceError(\n            \"NOTHING_TO_EXPORT\", \"this dataset has no processed records to export\", 409\n        )",
+    "new": "    if False:\n        raise ServiceError(\n            \"NOTHING_TO_EXPORT\", \"this dataset has no processed records to export\", 409\n        )",
+    "tests": [
+      "tests/test_exports_api.py"
+    ]
+  },
+  {
+    "name": "exports: the list ignores visibility",
+    "file": "backend/app/services/exports.py",
+    "old": "    conditions = [Export.dataset_id.in_(visible_dataset_ids(session, user))]",
+    "new": "    conditions = []",
+    "tests": [
+      "tests/test_exports_api.py"
+    ]
+  },
+  {
+    "name": "exporter: the header row skips the formula guard",
+    "file": "backend/app/processors/exporter.py",
+    "old": "    writer.writerow([safe_cell(column) for column in columns])",
+    "new": "    writer.writerow(columns)",
+    "tests": [
+      "tests/test_exporter.py"
+    ]
   }
 ]

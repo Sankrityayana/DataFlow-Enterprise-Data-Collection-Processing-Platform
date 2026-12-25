@@ -3,6 +3,8 @@
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { createExport, listExports, type ExportItem } from "@/lib/exports";
+
 import {
   createSchema,
   getDataset,
@@ -31,6 +33,7 @@ export default function DatasetDetailPage() {
   const [schemas, setSchemas] = useState<SchemaVersion[]>([]);
   const [draft, setDraft] = useState(PLACEHOLDER);
   const [failure, setFailure] = useState<string | null>(null);
+  const [exports, setExports] = useState<ExportItem[]>([]);
   const [file, setFile] = useState<File | null>(null);
   const [job, setJob] = useState<Job | null>(null);
   const [rules, setRules] = useState<CleaningRule[]>([]);
@@ -51,6 +54,11 @@ export default function DatasetDetailPage() {
       .catch((error: Error) => {
         if (active) setFailure(error.message);
       });
+    listExports(id)
+      .then((body) => {
+        if (active) setExports(body.items);
+      })
+      .catch(() => undefined);
     return () => {
       active = false;
     };
@@ -257,6 +265,38 @@ export default function DatasetDetailPage() {
       </section>
 
       {failure ? <p className="text-sm text-red-700">{failure}</p> : null}
+
+      <section className="rounded-lg border border-slate-200 bg-white p-4">
+        <h2 className="text-sm font-medium uppercase tracking-wide text-slate-500">Exports</h2>
+        <div className="mt-2 flex gap-2">
+          {["CSV", "JSON"].map((format) => (
+            <button
+              key={format}
+              className="rounded border border-slate-300 px-3 py-1 text-sm"
+              onClick={async () => {
+                try {
+                  await createExport(id, format);
+                  setExports((await listExports(id)).items);
+                } catch (error) {
+                  setFailure(error instanceof Error ? error.message : "export failed");
+                }
+              }}
+            >
+              Export {format}
+            </button>
+          ))}
+        </div>
+        <ul className="mt-3 space-y-1 text-sm">
+          {exports.map((item) => (
+            <li key={item.id}>
+              <a className="text-blue-700" href={`/api/v1/exports/${item.id}/download`}>
+                {item.format} · {item.classification || "all records"} ·{" "}
+                {item.created_at ? item.created_at.slice(0, 19).replace("T", " ") : ""}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
     </main>
   );
 }

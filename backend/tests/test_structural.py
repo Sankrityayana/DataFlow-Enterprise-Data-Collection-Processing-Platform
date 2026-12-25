@@ -19,6 +19,7 @@ READERS = {
     "processed_records": "/processed-records",
     "transformation_logs": "/transformations",
     "quarantine_records": "/quarantine",
+    "exports": "/exports",
 }
 INTERNAL = {
     "refresh_tokens": "token hashes are never returned to a client",
@@ -79,6 +80,10 @@ WIDTHS = {
     ("refresh_tokens", "token_hash"): "generated",
     ("transformation_logs", "field_name"): "validated",
     ("quarantine_records", "status"): "enum",
+    ("exports", "format"): "enum",
+    ("exports", "classification"): "enum",
+    ("exports", "status"): "enum",
+    ("exports", "storage_reference"): "generated",
     ("users", "email"): "validated",
     ("users", "password_hash"): "generated",
     ("users", "role"): "enum",
